@@ -1,0 +1,378 @@
+// SheD (Sherghati Delivery): Prisma 7 schema
+// All money is stored in integer paise. The DB URL lives in prisma.config.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  VENDOR
+  RIDER
+  ADMIN
+}
+
+enum VendorType {
+  FOOD
+  GROCERY
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  REJECTED
+}
+
+enum PaymentMethod {
+  UPI
+  COD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+}
+
+model User {
+  id          String   @id @default(uuid())
+  firebaseUid String?  @unique // null until a pre-registered vendor/rider first signs in
+  email       String?  @unique
+  name        String?
+  phone       String?  @unique // only ever set after OTP verification
+  role        Role     @default(USER)
+  isActive    Boolean  @default(true)
+  codBlocked  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  vendors      Vendor[]
+  rider        Rider?
+  addresses    Address[]
+  orders       Order[]
+  deviceTokens DeviceToken[]
+  statusEvents OrderStatusHistory[]
+  auditLogs    AuditLog[]
+}
+
+model Vendor {
+  id            String     @id @default(uuid())
+  ownerId       String
+  type          VendorType
+  name          String
+  contactPhone  String
+  address       String
+  lat           Float
+  lng           Float
+  imagePublicId String?
+  fssaiNo       String?
+  commissionBps Int // 1250 = 12.50 %
+  prepTimeMins  Int        @default(20)
+  isOpen        Boolean    @default(false)
+  isActive      Boolean    @default(true)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  owner      User           @relation(fields: [ownerId], references: [id])
+  categories Category[]
+  items      MenuItem[]
+  orders     Order[]
+  payouts    VendorPayout[]
+
+  @@index([type, isActive, isOpen])
+  @@index([ownerId])
+}
+
+model Category {
+  id        String @id @default(uuid())
+  vendorId  String
+  name      String
+  sortOrder Int    @default(0)
+
+  vendor Vendor     @relation(fields: [vendorId], references: [id])
+  items  MenuItem[]
+
+  @@unique([vendorId, name])
+}
+
+model MenuItem {
+  id            String   @id @default(uuid())
+  vendorId      String
+  categoryId    String
+  name          String
+  description   String?
+  imagePublicId String?
+  isVeg         Boolean? // null for groceries
+  inStock       Boolean  @default(true)
+  isDeleted     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  vendor   Vendor        @relation(fields: [vendorId], references: [id])
+  category Category      @relation(fields: [categoryId], references: [id])
+  variants ItemVariant[]
+
+  @@index([vendorId, isDeleted])
+  @@index([categoryId])
+}
+
+model ItemVariant {
+  id         String  @id @default(uuid())
+  itemId     String
+  label      String // "Regular", "Half", "Full", "500g", "1L"
+  pricePaise Int
+  inStock    Boolean @default(true)
+  isDeleted  Boolean @default(false)
+
+  item       MenuItem    @relation(fields: [itemId], references: [id])
+  orderItems OrderItem[]
+
+  @@index([itemId])
+}
+
+model Rider {
+  id            String    @id @default(uuid())
+  userId        String    @unique
+  contactPhone  String
+  vehicleNumber String
+  dlNumber      String
+  aadhaarLast4  String // never store the full Aadhaar number
+  isVerified    Boolean   @default(false)
+  verifiedAt    DateTime?
+  isAvailable   Boolean   @default(false)
+  lastAssignedAt DateTime? // null = never assigned, goes first
+  lastLat       Float?
+  lastLng       Float?
+  locationAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user     User               @relation(fields: [userId], references: [id])
+  orders   Order[]
+  deposits RiderCashDeposit[]
+}
+
+model Address {
+  id       String @id @default(uuid())
+  userId   String
+  label    String
+  lat      Float
+  lng      Float
+  landmark String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Order {
+  id             String        @id @default(uuid())
+  orderNo        Int           @unique @default(autoincrement())
+  customerId     String
+  vendorId       String
+  riderId        String?
+  idempotencyKey String
+  status         OrderStatus   @default(PENDING)
+  paymentMethod  PaymentMethod
+  paymentStatus  PaymentStatus @default(PENDING)
+
+  // delivery snapshot
+  customerPhone String
+  dropLat       Float
+  dropLng       Float
+  landmark      String
+  note          String?
+  distanceKm    Decimal @db.Decimal(5, 2)
+  etaMinMins    Int
+  etaMaxMins    Int
+  deliveryOtp   String
+
+  // money snapshot
+  itemTotalPaise          Int
+  deliveryFeePaise        Int
+  codFeePaise             Int @default(0)
+  totalPaise              Int
+  commissionBps           Int
+  commissionPaise         Int
+  netPayableVendorPaise   Int
+  vendorCompensationPaise Int @default(0)
+
+  cancelReason     String?
+  cashCollectedAt  DateTime?
+  payoutId         String?
+  paymentExpiresAt DateTime?
+  acceptedAt       DateTime?
+  deliveredAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  customer User                 @relation(fields: [customerId], references: [id])
+  vendor   Vendor               @relation(fields: [vendorId], references: [id])
+  rider    Rider?               @relation(fields: [riderId], references: [id])
+  payout   VendorPayout?        @relation(fields: [payoutId], references: [id])
+  items    OrderItem[]
+  history  OrderStatusHistory[]
+  payments Payment[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([vendorId, status, createdAt])
+  @@index([riderId, status])
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([payoutId])
+}
+
+model OrderItem {
+  id              String @id @default(uuid())
+  orderId         String
+  variantId       String
+  nameSnapshot    String
+  variantSnapshot String
+  priceSnapshot   Int // paise, per unit
+  quantity        Int
+
+  order   Order       @relation(fields: [orderId], references: [id])
+  variant ItemVariant @relation(fields: [variantId], references: [id])
+
+  @@index([orderId])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(uuid())
+  orderId   String
+  status    OrderStatus
+  actorId   String? // null = system
+  note      String?
+  createdAt DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([orderId])
+}
+
+// One row per PhonePe order; a retry creates a new row
+model Payment {
+  id                String        @id @default(uuid())
+  orderId           String
+  merchantOrderId   String        @unique // our ID, sent to PhonePe
+  gatewayOrderId    String        @unique
+  gatewayPaymentId  String?       @unique
+  amountPaise       Int
+  status            PaymentStatus @default(PENDING)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  order   Order    @relation(fields: [orderId], references: [id])
+  refunds Refund[]
+
+  @@index([orderId])
+}
+
+model Refund {
+  id              String       @id @default(uuid())
+  paymentId       String
+  merchantRefundId String      @unique
+  gatewayRefundId String?      @unique
+  amountPaise     Int
+  status          RefundStatus @default(PENDING)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([paymentId])
+}
+
+model WebhookEvent {
+  eventId     String    @id // built from event type + PhonePe order/refund ID
+  type        String
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+model VendorPayout {
+  id          String   @id @default(uuid())
+  vendorId    String
+  amountPaise Int
+  periodFrom  DateTime
+  periodTo    DateTime
+  reference   String
+  createdAt   DateTime @default(now())
+
+  vendor Vendor  @relation(fields: [vendorId], references: [id])
+  orders Order[]
+
+  @@index([vendorId])
+}
+
+model RiderCashDeposit {
+  id          String   @id @default(uuid())
+  riderId     String
+  amountPaise Int
+  note        String?
+  createdAt   DateTime @default(now())
+
+  rider Rider @relation(fields: [riderId], references: [id])
+
+  @@index([riderId])
+}
+
+model DeviceToken {
+  token     String   @id
+  userId    String
+  platform  String
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Single row (id = 1), seeded from .env and editable by admin
+model PlatformSetting {
+  id          Int      @id @default(1)
+  centerLat   Float
+  centerLng   Float
+  radiusKm    Float
+  roadFactor  Float
+  codBasePaise  Int   @default(500)
+  codBaseKm     Float @default(2)
+  codPerKmPaise Int   @default(125)
+  codMaxPaise Int
+  feeTiers    Json // [{ "upToKm": 2, "feePaise": 1500 }, ...]
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String
+  action    String
+  entity    String
+  entityId  String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([entity, entityId])
+}

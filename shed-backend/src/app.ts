@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
@@ -35,7 +36,15 @@ export async function buildApp({ prisma, redis, verifyToken, sendSms, logger = t
     origin: env.NODE_ENV === "production" ? env.CORS_ORIGINS : [LOCALHOST, ...env.CORS_ORIGINS],
     methods: ["GET", "POST", "PATCH", "DELETE"],
   });
-  await app.register(rateLimit, { global: false });
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: "1 minute",
+    // Many phones share one mobile-network IP, so signed-in requests are counted per token.
+    keyGenerator: (req) => {
+      const auth = req.headers.authorization;
+      return auth ? createHash("sha256").update(auth).digest("base64") : req.ip;
+    },
+  });
 
   app.setErrorHandler((err: FastifyError | ApiError, req, reply) => {
     const status = err.statusCode ?? 500;
@@ -71,7 +80,7 @@ export async function buildApp({ prisma, redis, verifyToken, sendSms, logger = t
   // Called after Google sign-in and on app start. The role always comes from our database.
   app.post(
     "/v1/auth/session",
-    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute", keyGenerator: (req) => req.ip } } },
     async (req) => {
       const identity = await verifyToken(bearerToken(req));
       return { success: true, data: publicUser(await resolveUser(prisma, identity)) };

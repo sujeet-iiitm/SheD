@@ -73,15 +73,16 @@ const variantPatch = z.object({
   inStock: z.boolean().optional(),
 });
 const statusBody = z.object({
-  status: z.enum(["ACCEPTED", "REJECTED", "PREPARING", "READY"]),
+  status: z.enum(["ACCEPTED", "REJECTED", "PREPARING", "READY", "CANCELLED"]),
   reason: z.string().trim().max(200).default(""),
-});
+}).refine((b) => b.status !== "CANCELLED" || b.reason.length >= 3, "Please tell the customer why you are cancelling");
 
-const PREVIOUS: Record<z.output<typeof statusBody>["status"], OrderStatus> = {
-  ACCEPTED: "PENDING",
-  REJECTED: "PENDING",
-  PREPARING: "ACCEPTED",
-  READY: "PREPARING",
+const PREVIOUS: Record<z.output<typeof statusBody>["status"], OrderStatus[]> = {
+  ACCEPTED: ["PENDING"],
+  REJECTED: ["PENDING"],
+  PREPARING: ["ACCEPTED"],
+  READY: ["PREPARING"],
+  CANCELLED: ["ACCEPTED", "PREPARING", "READY"], // e.g. an item ran out; not after pickup
 };
 
 export function vendorRoutes({ app, prisma, guard }: RouteDeps) {
@@ -205,12 +206,12 @@ export function vendorRoutes({ app, prisma, guard }: RouteDeps) {
     await prisma.$transaction((tx) =>
       moveOrder(tx, {
         scope,
-        from: [PREVIOUS[body.status]],
+        from: PREVIOUS[body.status],
         to: body.status,
         actorId: req.user.id,
         note,
         data: {
-          ...(body.status === "REJECTED" && { cancelReason: note }),
+          ...((body.status === "REJECTED" || body.status === "CANCELLED") && { cancelReason: note }),
           ...(body.status === "ACCEPTED" && { acceptedAt: new Date() }),
         },
       }),

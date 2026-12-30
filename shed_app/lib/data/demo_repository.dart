@@ -713,6 +713,13 @@ class DemoRepository implements ShedRepository {
   late List<VendorPayout> _payouts;
   late List<AdminAuditEntry> _auditLogs;
   late List<Order> _orders;
+  AppUser _demoCustomer = const AppUser(
+    id: 'demo-user',
+    role: Role.user,
+    name: 'Sherghati Customer',
+    email: 'customer@shed.demo',
+    phone: '9876543210',
+  );
   int _nextOrderNo = 1008;
   int _vendorCounter = 10;
   int _riderCounter = 10;
@@ -729,8 +736,9 @@ class DemoRepository implements ShedRepository {
 
   static const Map<OrderStatus, Set<OrderStatus>> _vendorAllowedTransitions = {
     OrderStatus.pending: {OrderStatus.accepted, OrderStatus.rejected},
-    OrderStatus.accepted: {OrderStatus.preparing},
-    OrderStatus.preparing: {OrderStatus.ready},
+    OrderStatus.accepted: {OrderStatus.preparing, OrderStatus.cancelled},
+    OrderStatus.preparing: {OrderStatus.ready, OrderStatus.cancelled},
+    OrderStatus.ready: {OrderStatus.cancelled},
   };
 
   Vendor _requireOwnedVendor(String vendorId, String ownerId) {
@@ -1443,17 +1451,17 @@ class DemoRepository implements ShedRepository {
       );
     }
 
+    final closes = nextStatus == OrderStatus.rejected || nextStatus == OrderStatus.cancelled;
     final noteText = (reason != null && reason.trim().isNotEmpty)
         ? reason.trim()
         : 'Updated by shop';
     final updated = _copyOrder(
       current,
       status: nextStatus,
-      paymentStatus: (nextStatus == OrderStatus.rejected &&
-              current.paymentStatus == PaymentStatus.paid)
+      paymentStatus: (closes && current.paymentStatus == PaymentStatus.paid)
           ? PaymentStatus.refundPending
           : current.paymentStatus,
-      cancelReason: nextStatus == OrderStatus.rejected ? noteText : current.cancelReason,
+      cancelReason: closes ? noteText : current.cancelReason,
       noteEntry: OrderStatusEntry(
         status: nextStatus,
         createdAt: DateTime.now(),
@@ -1514,6 +1522,7 @@ class DemoRepository implements ShedRepository {
       vehicleNumber: rider.vehicleNumber,
       dlNumber: rider.dlNumber,
       aadhaarLast4: rider.aadhaarLast4,
+      isActive: rider.isActive,
       isVerified: rider.isVerified,
       verifiedAt: rider.verifiedAt,
       isAvailable: isAvailable,
@@ -1542,6 +1551,7 @@ class DemoRepository implements ShedRepository {
       vehicleNumber: rider.vehicleNumber,
       dlNumber: rider.dlNumber,
       aadhaarLast4: rider.aadhaarLast4,
+      isActive: rider.isActive,
       isVerified: rider.isVerified,
       verifiedAt: rider.verifiedAt,
       isAvailable: rider.isAvailable,
@@ -1642,6 +1652,43 @@ class DemoRepository implements ShedRepository {
         status: OrderStatus.delivered,
         createdAt: now,
         note: isCod ? 'Delivered and COD collected' : 'Delivered (UPI)',
+      ),
+    );
+    _orders = _orders.map((o) => o.id == orderId ? updated : o).toList();
+    return updated;
+  }
+
+  @override
+  Future<Order> riderFailDelivery({
+    required String riderId,
+    required String userId,
+    required String orderId,
+    required DeliveryFailReason reason,
+  }) async {
+    _requireOwnedRider(riderId, userId);
+    final found = _orders.where((o) => o.id == orderId && o.riderId == riderId);
+    if (found.isEmpty) {
+      throw const RepositoryException('Assigned order not found for this rider.', code: 'NOT_FOUND');
+    }
+    final current = found.first;
+    if (current.status != OrderStatus.outForDelivery) {
+      throw const RepositoryException(
+        'Only an order you have picked up can be marked as failed.',
+        code: 'INVALID_TRANSITION',
+      );
+    }
+    final note = 'Delivery failed: ${reason.label.toLowerCase()}';
+    final updated = _copyOrder(
+      current,
+      status: OrderStatus.cancelled,
+      paymentStatus: current.paymentStatus == PaymentStatus.paid
+          ? PaymentStatus.refundPending
+          : current.paymentStatus,
+      cancelReason: note,
+      noteEntry: OrderStatusEntry(
+        status: OrderStatus.cancelled,
+        createdAt: DateTime.now(),
+        note: note,
       ),
     );
     _orders = _orders.map((o) => o.id == orderId ? updated : o).toList();
@@ -1885,6 +1932,9 @@ class DemoRepository implements ShedRepository {
       throw const RepositoryException('Rider not found.', code: 'NOT_FOUND');
     }
     final rider = rFound.first;
+    if (!rider.isActive) {
+      throw const RepositoryException('This rider is blocked.', code: 'RIDER_BLOCKED');
+    }
     if (!rider.isVerified) {
       throw const RepositoryException(
         'Cannot assign an unverified rider.',
@@ -1924,6 +1974,7 @@ class DemoRepository implements ShedRepository {
                 vehicleNumber: r.vehicleNumber,
                 dlNumber: r.dlNumber,
                 aadhaarLast4: r.aadhaarLast4,
+                isActive: r.isActive,
                 isVerified: r.isVerified,
                 verifiedAt: r.verifiedAt,
                 isAvailable: r.isAvailable,
@@ -2149,6 +2200,69 @@ class DemoRepository implements ShedRepository {
   }
 
   @override
+  Future<List<AdminCustomer>> adminCustomers({required Role callerRole, String query = ''}) async {
+    _requireAdmin(callerRole);
+    final q = query.trim().toLowerCase();
+    final user = _demoCustomer;
+    if (![user.name!, user.email!, user.phone!].any((v) => v.toLowerCase().contains(q))) return [];
+    final mine = _orders.where((o) => o.customerId == user.id);
+    int count(OrderStatus status) => mine.where((o) => o.status == status).length;
+    return [
+      AdminCustomer(
+        user: user,
+        totalOrders: mine.length,
+        deliveredOrders: count(OrderStatus.delivered),
+        cancelledOrders: count(OrderStatus.cancelled),
+      ),
+    ];
+  }
+
+  @override
+  Future<void> adminUpdateUser({
+    required Role callerRole,
+    required String actorId,
+    required String userId,
+    bool? isActive,
+    bool? codBlocked,
+  }) async {
+    _requireAdmin(callerRole);
+    final riders = _riders.where((r) => r.userId == userId);
+    if (userId == _demoCustomer.id) {
+      _demoCustomer = _demoCustomer.copyWith(isActive: isActive, codBlocked: codBlocked);
+    } else if (riders.isNotEmpty) {
+      final r = riders.first;
+      final active = isActive ?? r.isActive;
+      final updated = Rider(
+        id: r.id,
+        userId: r.userId,
+        name: r.name,
+        contactPhone: r.contactPhone,
+        vehicleNumber: r.vehicleNumber,
+        dlNumber: r.dlNumber,
+        aadhaarLast4: r.aadhaarLast4,
+        isActive: active,
+        isVerified: r.isVerified,
+        verifiedAt: r.verifiedAt,
+        isAvailable: active && r.isAvailable,
+        lastAssignedAt: r.lastAssignedAt,
+        lastLat: r.lastLat,
+        lastLng: r.lastLng,
+        locationAt: r.locationAt,
+      );
+      _riders = _riders.map((item) => item.id == r.id ? updated : item).toList();
+    } else {
+      throw const RepositoryException('User not found.', code: 'NOT_FOUND');
+    }
+    _logAudit(
+      actorId: actorId,
+      action: 'UPDATE_USER',
+      entity: 'User',
+      entityId: userId,
+      summary: 'Updated account $userId',
+    );
+  }
+
+  @override
   Future<List<AdminRiderSnapshot>> adminRiders({required Role callerRole}) async {
     _requireAdmin(callerRole);
     return _riders.map((r) {
@@ -2250,6 +2364,7 @@ class DemoRepository implements ShedRepository {
       vehicleNumber: r.vehicleNumber,
       dlNumber: r.dlNumber,
       aadhaarLast4: r.aadhaarLast4,
+      isActive: r.isActive,
       isVerified: true,
       verifiedAt: DateTime.now(),
       isAvailable: r.isAvailable,

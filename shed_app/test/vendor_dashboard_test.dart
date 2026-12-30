@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shed_app/core/money.dart';
 import 'package:shed_app/data/demo_repository.dart';
 import 'package:shed_app/data/models.dart';
+import 'package:shed_app/data/repository.dart';
 import 'package:shed_app/features/auth/session.dart';
 import 'package:shed_app/main.dart';
 
@@ -121,5 +123,36 @@ void main() {
     expect(find.text('Shop is OPEN'), findsOneWidget);
     expect(find.text('12.00%'), findsOneWidget);
   });
-}
 
+  testWidgets('vendor must give a reason to cancel an accepted order', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ShedApp()),
+    );
+    container.read(sessionProvider.notifier).signInDemo(Role.vendor);
+    await tester.pumpAndSettle();
+    if (find.text('Cannot fulfil this order').evaluate().isEmpty) {
+      await tester.tap(find.text('Accept').first);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+    }
+    await tester.ensureVisible(find.text('Cannot fulfil this order').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cannot fulfil this order').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel order'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reason (required)'), findsOneWidget); // still open
+    await tester.enterText(find.byType(TextField), 'Paneer ran out');
+    await tester.tap(find.text('Cancel order'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reason (required)'), findsNothing);
+    final orders = await container
+        .read(repositoryProvider)
+        .vendorOrders('f1', ownerId: 'demo-vendor');
+    final cancelled = orders.where((o) => o.cancelReason == 'Paneer ran out');
+    expect(cancelled.single.status, OrderStatus.cancelled);
+  });
+}

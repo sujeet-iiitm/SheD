@@ -11,7 +11,7 @@ import { type IdParams, ok, type RouteDeps } from "./deps.js";
 const MAX_OTP_TRIES = 5;
 const OTP_LOCK_S = 15 * 60;
 
-export const riderInclude = { user: { select: { name: true } } } as const;
+export const riderInclude = { user: { select: { name: true, isActive: true } } } as const;
 export type RiderWithName = RiderGetPayload<{ include: typeof riderInclude }>;
 
 export const riderView = (r: RiderWithName) => ({
@@ -22,6 +22,7 @@ export const riderView = (r: RiderWithName) => ({
   vehicleNumber: r.vehicleNumber,
   dlNumber: r.dlNumber,
   aadhaarLast4: r.aadhaarLast4,
+  isActive: r.user.isActive,
   isVerified: r.isVerified,
   verifiedAt: r.verifiedAt,
   isAvailable: r.isAvailable,
@@ -42,6 +43,15 @@ export const depositView = (d: RiderCashDeposit) => ({
 const availabilityBody = z.object({ isAvailable: z.boolean() });
 const locationBody = z.object({ lat, lng });
 const deliverBody = z.object({ otp: z.string().trim().regex(/^\d{4}$/, "Enter the 4-digit delivery OTP") });
+
+const FAIL_REASONS = {
+  CUSTOMER_UNREACHABLE: "customer could not be reached",
+  CUSTOMER_REFUSED: "customer refused the order",
+  WRONG_ADDRESS: "address was wrong or not found",
+} as const;
+const failBody = z.object({
+  reason: z.enum(Object.keys(FAIL_REASONS) as (keyof typeof FAIL_REASONS)[], "Choose why the delivery failed"),
+});
 
 export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
   const riderOnly = { preHandler: guard("RIDER") };
@@ -139,6 +149,23 @@ export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
       }),
     );
     await redis.del(triesKey);
+    return ok(await loadOrderView(prisma, scope, "RIDER"));
+  });
+
+  app.post<IdParams>("/v1/rider/orders/:id/fail", riderOnly, async (req) => {
+    const note = `Delivery failed: ${FAIL_REASONS[parse(failBody, req.body).reason]}`;
+    const scope = { id: req.params.id, riderId: (await me(req.user)).id };
+    await prisma.$transaction((tx) =>
+      moveOrder(tx, {
+        scope,
+        from: ["OUT_FOR_DELIVERY"],
+        to: "CANCELLED",
+        actorId: req.user.id,
+        note,
+        data: { cancelReason: note },
+        error: "Only an order you have picked up can be marked as failed.",
+      }),
+    );
     return ok(await loadOrderView(prisma, scope, "RIDER"));
   });
 

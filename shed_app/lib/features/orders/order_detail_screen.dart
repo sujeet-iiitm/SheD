@@ -26,6 +26,7 @@ class OrderDetailScreen extends ConsumerWidget {
   ];
 
   Future<void> _cancelOrder(BuildContext context, WidgetRef ref, Order order) async {
+    // Not disposed here: the dialog still uses it while it animates closed.
     final reasonController = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
@@ -61,7 +62,6 @@ class OrderDetailScreen extends ConsumerWidget {
       ),
     );
     final reason = reasonController.text.trim();
-    reasonController.dispose();
     if (confirmed != true) return;
 
     try {
@@ -146,6 +146,14 @@ class OrderDetailScreen extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (order.status == OrderStatus.pending)
+                const Padding(
+                  padding: EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Waiting for the shop to accept. If it does not accept within 10 minutes, the order is cancelled automatically.',
+                    style: TextStyle(fontSize: 12.5, color: ShedTheme.mutedText),
+                  ),
+                ),
               if (order.status.isActive) ...[
                 const SizedBox(height: 12),
                 Card(

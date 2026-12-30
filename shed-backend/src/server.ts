@@ -5,15 +5,18 @@ import { sendSms } from "./auth/sms.js";
 import { env } from "./config/env.js";
 import { prisma } from "./db/prisma.js";
 import { assignWaitingOrders } from "./domain/dispatch.js";
+import { expirePendingOrders } from "./domain/orders.js";
 
 const SWEEP_MS = 30_000;
 
 const redis = new Redis(env.REDIS_URL);
 const app = await buildApp({ prisma, redis, verifyToken: verifyFirebaseToken, sendSms });
 
-// Orders accepted while every rider was offline get one as soon as possible.
 const sweep = setInterval(() => {
-  assignWaitingOrders(prisma).catch((err: unknown) => app.log.error(err));
+  const logError = (err: unknown) => app.log.error(err);
+  // Orders accepted while every rider was offline get one as soon as possible.
+  assignWaitingOrders(prisma).catch(logError);
+  expirePendingOrders(prisma).catch(logError);
 }, SWEEP_MS);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

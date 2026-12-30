@@ -139,6 +139,12 @@ abstract class ShedRepository {
     required String orderId,
     required String otp,
   });
+  Future<Order> riderFailDelivery({
+    required String riderId,
+    required String userId,
+    required String orderId,
+    required DeliveryFailReason reason,
+  });
   Future<RiderCashSummary> riderCashSummary(String riderId, {required String userId});
 
   // Admin dashboard (strictly gated by callerRole == Role.admin)
@@ -190,6 +196,16 @@ abstract class ShedRepository {
     required String vendorId,
     bool? isActive,
     int? commissionBps,
+  });
+  Future<List<AdminCustomer>> adminCustomers({required Role callerRole, String query = ''});
+
+  /// Blocks or unblocks a customer or rider. Leave a field out to keep it unchanged.
+  Future<void> adminUpdateUser({
+    required Role callerRole,
+    required String actorId,
+    required String userId,
+    bool? isActive,
+    bool? codBlocked,
   });
   Future<List<AdminRiderSnapshot>> adminRiders({required Role callerRole});
   Future<Rider> adminCreateRider({

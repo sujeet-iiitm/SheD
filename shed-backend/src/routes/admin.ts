@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { publicUser } from "../auth/session.js";
 import { cashByRider, dueByVendor } from "../domain/cash.js";
 import { lockDispatch } from "../domain/dispatch.js";
 import { ACTIVE, loadOrderView, moveOrder, orderInclude, orderView } from "../domain/orders.js";
 import { getSettings } from "../domain/pricing.js";
-import type { AuditLog, OrderStatus, Prisma, Role, VendorPayout } from "../generated/prisma/client.js";
+import type { AuditLog, OrderStatus, Prisma, Role, User, VendorPayout } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
 import { email, lat, lng, parse, phone, reason, text } from "../http/validate.js";
 import { settingsView } from "./account.js";
@@ -13,6 +14,9 @@ import { vendorView } from "./vendor.js";
 
 const range = z.enum(["today", "last7Days", "last30Days", "allTime"]).default("allTime");
 const commissionBps = z.number().int().min(0).max(10_000, "Commission must be between 0% and 100%");
+const userPatch = z
+  .object({ isActive: z.boolean().optional(), codBlocked: z.boolean().optional() })
+  .refine((b) => b.isActive !== undefined || b.codBlocked !== undefined, "Nothing to change");
 const amountPaise = z.number().int().min(1, "Amount must be greater than ₹0").max(2_000_000_000);
 
 const vendorBody = z.object({
@@ -226,6 +230,7 @@ export function adminRoutes({ app, prisma, guard }: RouteDeps) {
       await lockDispatch(tx);
       const rider = await tx.rider.findUnique({ where: { id: riderId }, include: riderInclude });
       if (!rider) throw new ApiError(404, "NOT_FOUND", "Rider not found.");
+      if (!rider.user.isActive) throw new ApiError(409, "RIDER_BLOCKED", "This rider is blocked.");
       if (!rider.isVerified) throw new ApiError(409, "UNVERIFIED_RIDER", "Cannot assign an unverified rider.");
       const set = await tx.order.updateMany({ where: { id, status: { in: ACTIVE } }, data: { riderId } });
       const order = await tx.order.findUnique({ where: { id } });
@@ -333,6 +338,72 @@ export function adminRoutes({ app, prisma, guard }: RouteDeps) {
       return v;
     });
     return ok(vendorView(vendor));
+  });
+
+  // ---- Customers and blocking ----
+
+  const customerView = async (users: User[]) => {
+    const counts = await prisma.order.groupBy({
+      by: ["customerId", "status"],
+      where: { customerId: { in: users.map((u) => u.id) } },
+      _count: true,
+    });
+    return users.map((u) => {
+      const mine = counts.filter((c) => c.customerId === u.id);
+      const sum = (...statuses: OrderStatus[]) =>
+        mine.reduce((n, c) => n + (statuses.length === 0 || statuses.includes(c.status) ? c._count : 0), 0);
+      return {
+        ...publicUser(u),
+        totalOrders: sum(),
+        deliveredOrders: sum("DELIVERED"),
+        cancelledOrders: sum("CANCELLED"),
+      };
+    });
+  };
+
+  app.get("/v1/admin/customers", adminOnly, async (req) => {
+    const { q } = parse(z.object({ q: z.string().trim().max(80).default("") }), req.query);
+    const has = { contains: q, mode: "insensitive" as const };
+    const users = await prisma.user.findMany({
+      where: { role: "USER", ...(q && { OR: [{ name: has }, { email: has }, { phone: has }] }) },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return ok(await customerView(users));
+  });
+
+  app.patch<IdParams>("/v1/admin/users/:id", adminOnly, async (req) => {
+    const body = parse(userPatch, req.body);
+    const { id } = req.params;
+    const user = await prisma.$transaction(async (tx) => {
+      // The same lock as dispatch, so a rider cannot be given an order while being blocked.
+      await lockDispatch(tx);
+      const target = await tx.user.findUnique({ where: { id }, include: { rider: true } });
+      if (!target) throw new ApiError(404, "NOT_FOUND", "User not found.");
+      if (target.role === "ADMIN") throw new ApiError(403, "FORBIDDEN", "An admin account cannot be blocked.");
+      if (target.role === "VENDOR") {
+        throw new ApiError(409, "USE_SHOP_SWITCH", "To stop a vendor, switch their shop off instead.");
+      }
+      const saved = await tx.user.update({
+        where: { id },
+        data: {
+          ...(body.isActive !== undefined && { isActive: body.isActive }),
+          ...(body.codBlocked !== undefined && { codBlocked: body.codBlocked }),
+        },
+      });
+      if (body.isActive === false && target.rider) {
+        await tx.rider.update({ where: { id: target.rider.id }, data: { isAvailable: false } });
+        // Orders not picked up yet go back to the queue; the sweep finds another rider.
+        await tx.order.updateMany({
+          where: { riderId: target.rider.id, status: { in: ["ACCEPTED", "PREPARING", "READY"] } },
+          data: { riderId: null },
+        });
+      }
+      const summary = `Updated ${saved.name ?? saved.email} (active: ${saved.isActive}, COD blocked: ${saved.codBlocked})`;
+      await log(tx, req.user.id, "UPDATE_USER", "User", id, summary);
+      return saved;
+    });
+    return ok((await customerView([user]))[0]);
   });
 
   // ---- Riders ----

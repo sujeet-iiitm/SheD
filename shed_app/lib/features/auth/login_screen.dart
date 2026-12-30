@@ -45,7 +45,7 @@ class LoginScreen extends ConsumerWidget {
                   const _HighlightRow(
                     icon: Icons.payments_outlined,
                     color: ShedTheme.blue,
-                    text: 'Pay via PhonePe UPI (no fee) or Cash on Delivery',
+                    text: 'Pay with Cash on Delivery',
                   ),
                   const SizedBox(height: 28),
                   if (status.error != null) ...[

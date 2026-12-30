@@ -81,6 +81,38 @@ void main() {
     expect(afterCash.cashInHandPaise, 35000);
   });
 
+  testWidgets('rider can report a failed delivery, and no cash is recorded', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ShedApp()),
+    );
+    container.read(sessionProvider.notifier).signInDemo(Role.rider);
+    await tester.pumpAndSettle();
+    expect(find.text('Could not deliver'), findsNothing);
+
+    await tester.ensureVisible(find.text('Mark picked up'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mark picked up'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Could not deliver'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Could not deliver'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Customer could not be reached'));
+    await tester.pumpAndSettle();
+    expect(find.text('No active deliveries'), findsOneWidget);
+
+    await tester.tap(find.text('History'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Delivery failed: customer could not be reached'), findsOneWidget);
+    await tester.tap(find.text('Cash'));
+    await tester.pumpAndSettle();
+    expect(find.text('₹80'), findsOneWidget);
+  });
+
   testWidgets('rider dashboard picks up order, validates OTP, and hides customer OTP', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

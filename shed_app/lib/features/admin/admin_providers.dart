@@ -68,6 +68,12 @@ final adminVendorsProvider = FutureProvider<List<Vendor>>((ref) {
   return ref.watch(repositoryProvider).adminVendors(callerRole: role);
 });
 
+final adminCustomersProvider =
+    FutureProvider.autoDispose.family<List<AdminCustomer>, String>((ref, query) {
+  final role = _requireAdminRole(ref);
+  return ref.watch(repositoryProvider).adminCustomers(callerRole: role, query: query);
+});
+
 final adminRidersProvider = FutureProvider<List<AdminRiderSnapshot>>((ref) {
   final role = _requireAdminRole(ref);
   return ref.watch(repositoryProvider).adminRiders(callerRole: role);
@@ -92,6 +98,7 @@ void invalidateAdminData(WidgetRef ref) {
   ref.invalidate(adminOverviewProvider);
   ref.invalidate(adminOrdersProvider);
   ref.invalidate(adminVendorsProvider);
+  ref.invalidate(adminCustomersProvider);
   ref.invalidate(adminRidersProvider);
   ref.invalidate(adminPayoutsProvider);
   ref.invalidate(adminAuditLogsProvider);

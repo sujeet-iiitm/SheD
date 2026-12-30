@@ -218,6 +218,10 @@ abstract final class ApiMappers {
       commissionPaise: json['commissionPaise'] == null
           ? null
           : _asInt(json['commissionPaise'], field: 'commissionPaise'),
+      vendorPhone: json['vendorPhone'] as String?,
+      vendorAddress: json['vendorAddress'] as String?,
+      vendorLat: json['vendorLat'] == null ? null : _asDouble(json['vendorLat'], field: 'vendorLat'),
+      vendorLng: json['vendorLng'] == null ? null : _asDouble(json['vendorLng'], field: 'vendorLng'),
       cashCollectedAt: json['cashCollectedAt'] == null
           ? null
           : _date(json['cashCollectedAt']),
@@ -255,6 +259,7 @@ abstract final class ApiMappers {
         vehicleNumber: (json['vehicleNumber'] as String?) ?? '',
         dlNumber: (json['dlNumber'] as String?) ?? '',
         aadhaarLast4: (json['aadhaarLast4'] as String?) ?? '',
+        isActive: (json['isActive'] as bool?) ?? true,
         isVerified: (json['isVerified'] as bool?) ?? false,
         verifiedAt: json['verifiedAt'] == null
             ? null
@@ -284,6 +289,13 @@ abstract final class ApiMappers {
         deposits: (json['deposits'] as List<dynamic>? ?? const [])
             .map((d) => depositFromJson(d as Map<String, dynamic>))
             .toList(),
+      );
+
+  static AdminCustomer customerFromJson(Map<String, dynamic> json) => AdminCustomer(
+        user: userFromJson(json),
+        totalOrders: _asInt(json['totalOrders'], field: 'totalOrders'),
+        deliveredOrders: _asInt(json['deliveredOrders'], field: 'deliveredOrders'),
+        cancelledOrders: _asInt(json['cancelledOrders'], field: 'cancelledOrders'),
       );
 
   static AdminRiderSnapshot riderSnapshotFromJson(Map<String, dynamic> json) => AdminRiderSnapshot(

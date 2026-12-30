@@ -128,22 +128,26 @@ class _VendorOrdersTabState extends ConsumerState<_VendorOrdersTab> {
     }
   }
 
-  Future<void> _reject(Order order) async {
+  /// Rejects a new order, or cancels one that was already accepted.
+  Future<void> _close(Order order) async {
+    final isNew = order.status == OrderStatus.pending;
+    final verb = isNew ? 'Reject' : 'Cancel';
+    // Not disposed here: the dialog still uses it while it animates closed.
     final reasonController = TextEditingController();
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('Reject order #${order.orderNo}?'),
+        title: Text('$verb order #${order.orderNo}?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Customer will be notified and any UPI payment will be flagged for refund.'),
+            const Text('The customer will see this reason. A paid order is marked for refund.'),
             const SizedBox(height: 12),
             TextField(
               controller: reasonController,
               maxLength: 100,
-              decoration: const InputDecoration(
-                labelText: 'Reason (optional)',
+              decoration: InputDecoration(
+                labelText: isNew ? 'Reason (optional)' : 'Reason (required)',
                 hintText: 'Item unavailable',
                 counterText: '',
               ),
@@ -153,21 +157,22 @@ class _VendorOrdersTabState extends ConsumerState<_VendorOrdersTab> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Cancel'),
+            child: const Text('Go back'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Reject order'),
+            onPressed: () {
+              if (isNew || reasonController.text.trim().length >= 3) Navigator.pop(dialog, true);
+            },
+            child: Text('$verb order'),
           ),
         ],
       ),
     );
     final reason = reasonController.text.trim();
-    reasonController.dispose();
     if (confirm == true) {
       await _advance(
         order,
-        OrderStatus.rejected,
+        isNew ? OrderStatus.rejected : OrderStatus.cancelled,
         reason: reason.isEmpty ? 'Rejected by shop' : reason,
       );
     }
@@ -306,7 +311,7 @@ class _VendorOrdersTabState extends ConsumerState<_VendorOrdersTab> {
                                   if (order.status == OrderStatus.pending) ...[
                                     Expanded(
                                       child: OutlinedButton(
-                                        onPressed: busy ? null : () => _reject(order),
+                                        onPressed: busy ? null : () => _close(order),
                                         child: const Text('Reject'),
                                       ),
                                     ),
@@ -340,6 +345,15 @@ class _VendorOrdersTabState extends ConsumerState<_VendorOrdersTab> {
                                 ],
                               ),
                             ],
+                            if (order.status == OrderStatus.accepted ||
+                                order.status == OrderStatus.preparing ||
+                                order.status == OrderStatus.ready)
+                              Center(
+                                child: TextButton(
+                                  onPressed: busy ? null : () => _close(order),
+                                  child: const Text('Cannot fulfil this order'),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -365,6 +379,7 @@ class _VendorMenuTab extends ConsumerWidget {
   final Vendor shop;
 
   Future<void> _addCategory(BuildContext context, WidgetRef ref) async {
+    // Not disposed here: the dialog still uses it while it animates closed.
     final controller = TextEditingController();
     final form = GlobalKey<FormState>();
     final saved = await showDialog<bool>(
@@ -396,7 +411,6 @@ class _VendorMenuTab extends ConsumerWidget {
       ),
     );
     final name = controller.text.trim();
-    controller.dispose();
     if (saved != true) return;
     final user = ref.read(sessionProvider);
     if (user == null) return;
@@ -422,6 +436,7 @@ class _VendorMenuTab extends ConsumerWidget {
       return;
     }
     final form = GlobalKey<FormState>();
+    // Not disposed here: the dialog still uses it while it animates closed.
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     String categoryId = existing?.categoryId ?? categories.first.id;
@@ -510,8 +525,6 @@ class _VendorMenuTab extends ConsumerWidget {
 
     final name = nameCtrl.text.trim();
     final desc = descCtrl.text.trim();
-    nameCtrl.dispose();
-    descCtrl.dispose();
     if (saved != true) return;
     final user = ref.read(sessionProvider);
     if (user == null) return;
@@ -540,6 +553,7 @@ class _VendorMenuTab extends ConsumerWidget {
     Variant? existing,
   }) async {
     final form = GlobalKey<FormState>();
+    // Not disposed here: the dialog still uses it while it animates closed.
     final labelCtrl = TextEditingController(text: existing?.label ?? '');
     final priceCtrl = TextEditingController(
       text: existing == null
@@ -604,8 +618,6 @@ class _VendorMenuTab extends ConsumerWidget {
 
     final label = labelCtrl.text.trim();
     final pricePaise = parseRupeesToPaise(priceCtrl.text);
-    labelCtrl.dispose();
-    priceCtrl.dispose();
     if (saved != true || pricePaise == null) return;
     final user = ref.read(sessionProvider);
     if (user == null) return;

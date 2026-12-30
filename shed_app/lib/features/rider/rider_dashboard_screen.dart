@@ -173,6 +173,51 @@ class _RiderActiveTabState extends ConsumerState<_RiderActiveTab> {
     }
   }
 
+  Future<void> _reportFailed(Order order) async {
+    final user = ref.read(sessionProvider);
+    if (user == null) return;
+    final reason = await showDialog<DeliveryFailReason>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: Text('Could not deliver #${order.orderNo}?'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text('Call the customer first. This cancels the order. Return the items to the shop.'),
+          ),
+          for (final r in DeliveryFailReason.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialog, r),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(r.label, style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Go back'),
+          ),
+        ],
+      ),
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _busyOrderId = order.id);
+    try {
+      await ref.read(repositoryProvider).riderFailDelivery(
+            riderId: widget.rider.id,
+            userId: user.id,
+            orderId: order.id,
+            reason: reason,
+          );
+      ref.invalidate(riderOrdersProvider);
+    } on RepositoryException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _busyOrderId = null);
+    }
+  }
+
   Future<void> _deliverWithOtp(Order order) async {
     final user = ref.read(sessionProvider);
     if (user == null) return;
@@ -304,6 +349,7 @@ class _RiderActiveTabState extends ConsumerState<_RiderActiveTab> {
                         busy: _busyOrderId == order.id,
                         onPickUp: () => _pickUp(order),
                         onDeliver: () => _deliverWithOtp(order),
+                        onFailed: () => _reportFailed(order),
                       ),
                     ),
                 ],
@@ -440,12 +486,14 @@ class _ActiveDeliveryCard extends StatelessWidget {
     required this.busy,
     required this.onPickUp,
     required this.onDeliver,
+    required this.onFailed,
   });
 
   final Order order;
   final bool busy;
   final VoidCallback onPickUp;
   final VoidCallback onDeliver;
+  final VoidCallback onFailed;
 
   @override
   Widget build(BuildContext context) {
@@ -487,9 +535,16 @@ class _ActiveDeliveryCard extends StatelessWidget {
                 const Icon(Icons.storefront_outlined, size: 18, color: ShedTheme.mutedText),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Pickup: ${order.vendorName}',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pickup: ${order.vendorName}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      if (order.vendorAddress != null) Text(order.vendorAddress!),
+                      if (order.vendorPhone != null) SelectableText('Shop: +91 ${order.vendorPhone}'),
+                    ],
                   ),
                 ),
               ],
@@ -562,7 +617,7 @@ class _ActiveDeliveryCard extends StatelessWidget {
                   label: const Text('Mark picked up'),
                 ),
               )
-            else if (order.status == OrderStatus.outForDelivery)
+            else if (order.status == OrderStatus.outForDelivery) ...[
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
@@ -570,8 +625,14 @@ class _ActiveDeliveryCard extends StatelessWidget {
                   icon: const Icon(Icons.lock_open_outlined),
                   label: const Text('Complete delivery (OTP)'),
                 ),
-              )
-            else
+              ),
+              Center(
+                child: TextButton(
+                  onPressed: busy ? null : onFailed,
+                  child: const Text('Could not deliver'),
+                ),
+              ),
+            ] else
               Text(
                 'Waiting for shop to mark this order Ready.',
                 style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.primary),
@@ -623,7 +684,9 @@ class _RiderHistoryTab extends ConsumerWidget {
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  '${order.landmark}\n${order.paymentMethod == PaymentMethod.cod ? 'COD collected' : 'UPI'} · ${rupees(order.totalPaise)}',
+                  order.status == OrderStatus.delivered
+                      ? '${order.landmark}\n${order.paymentMethod == PaymentMethod.cod ? 'COD collected' : 'UPI'} · ${rupees(order.totalPaise)}'
+                      : '${order.landmark}\n${order.cancelReason ?? 'Not delivered'}',
                 ),
                 isThreeLine: true,
                 trailing: StatusBadge(

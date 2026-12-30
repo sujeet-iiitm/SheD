@@ -335,6 +335,17 @@ class ApiRepository implements ShedRepository {
       );
 
   @override
+  Future<Order> riderFailDelivery({
+    required String riderId,
+    required String userId,
+    required String orderId,
+    required DeliveryFailReason reason,
+  }) async =>
+      ApiMappers.orderFromJson(
+        _map(await _client.post('/v1/rider/orders/$orderId/fail', data: {'reason': reason.code})),
+      );
+
+  @override
   Future<RiderCashSummary> riderCashSummary(String riderId, {required String userId}) async =>
       ApiMappers.cashSummaryFromJson(_map(await _client.get('/v1/rider/cash')));
 
@@ -444,6 +455,28 @@ class ApiRepository implements ShedRepository {
           'commissionBps': ?commissionBps,
         })),
       );
+
+  @override
+  Future<List<AdminCustomer>> adminCustomers({required Role callerRole, String query = ''}) async =>
+      _listOfMaps(await _client.get('/v1/admin/customers', queryParameters: {
+        if (query.isNotEmpty) 'q': query,
+      }))
+          .map(ApiMappers.customerFromJson)
+          .toList();
+
+  @override
+  Future<void> adminUpdateUser({
+    required Role callerRole,
+    required String actorId,
+    required String userId,
+    bool? isActive,
+    bool? codBlocked,
+  }) async {
+    await _client.patch('/v1/admin/users/$userId', data: {
+      'isActive': ?isActive,
+      'codBlocked': ?codBlocked,
+    });
+  }
 
   @override
   Future<List<AdminRiderSnapshot>> adminRiders({required Role callerRole}) async =>

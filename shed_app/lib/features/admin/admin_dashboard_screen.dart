@@ -10,6 +10,7 @@ import '../auth/session.dart';
 import '../orders/orders_screen.dart';
 import 'admin_dialogs.dart';
 import 'admin_providers.dart';
+import 'customers_screen.dart';
 
 class AdminDashboardScreen extends ConsumerWidget {
   const AdminDashboardScreen({super.key});
@@ -22,6 +23,13 @@ class AdminDashboardScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('SheD Admin'),
         actions: [
+          IconButton(
+            tooltip: 'Customers',
+            icon: const Icon(Icons.people_outline),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const AdminCustomersScreen()),
+            ),
+          ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh),
@@ -308,7 +316,7 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
     final user = ref.read(sessionProvider);
     if (user == null) return;
     final riders = await ref.read(adminRidersProvider.future);
-    final verified = riders.where((r) => r.rider.isVerified).toList();
+    final verified = riders.where((r) => r.rider.isVerified && r.rider.isActive).toList();
     if (!mounted) return;
     final chosenId = await showDialog<String>(
       context: context,
@@ -846,8 +854,10 @@ class _RidersTab extends ConsumerWidget {
                                   fontSize: 15.5, fontWeight: FontWeight.w800)),
                         ),
                         StatusBadge(
-                          label: r.isVerified ? 'Verified' : 'Unverified',
-                          color: r.isVerified ? ShedTheme.vegGreen : const Color(0xFFE67700),
+                          label: !r.isActive ? 'Blocked' : (r.isVerified ? 'Verified' : 'Unverified'),
+                          color: !r.isActive
+                              ? ShedTheme.nonVegRed
+                              : (r.isVerified ? ShedTheme.vegGreen : const Color(0xFFE67700)),
                         ),
                       ],
                     ),
@@ -910,6 +920,19 @@ class _RidersTab extends ConsumerWidget {
                                   if (saved == true) invalidateAdminData(ref);
                                 },
                           child: const Text('Record deposit'),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => confirmUserUpdate(
+                            context,
+                            ref,
+                            userId: r.userId,
+                            title: r.isActive ? 'Block ${r.name}?' : 'Unblock ${r.name}?',
+                            message: r.isActive
+                                ? 'Orders not picked up yet go to another rider. Reassign or cancel any order already picked up.'
+                                : 'This rider can go online again.',
+                            isActive: !r.isActive,
+                          ),
+                          child: Text(r.isActive ? 'Block' : 'Unblock'),
                         ),
                       ],
                     ),

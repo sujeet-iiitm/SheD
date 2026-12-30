@@ -1,8 +1,9 @@
 import { randomInt } from "node:crypto";
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import { loadOrderView, moveOrder, orderInclude, orderView } from "../domain/orders.js";
+import { ACTIVE, loadOrderView, MAX_ACTIVE_ORDERS, moveOrder, orderInclude, orderView } from "../domain/orders.js";
 import { getSettings, priceCart, roadKm } from "../domain/pricing.js";
-import type { PlatformSetting, User, Vendor } from "../generated/prisma/client.js";
+import type { PlatformSetting, Prisma, User, Vendor } from "../generated/prisma/client.js";
 import { ApiError } from "../http/errors.js";
 import { lat, lng, parse, reason, text } from "../http/validate.js";
 import { type IdParams, ok, type RouteDeps } from "./deps.js";
@@ -95,23 +96,30 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
     return ok({ vendorId: vendor.id, ...amounts });
   });
 
-  app.post("/v1/orders", { preHandler: guard("USER") }, async (req) => {
+  const orderLimit = {
+    max: 10,
+    timeWindow: "1 minute",
+    hook: "preHandler" as const, // after the guard, so it counts per user, not per shared mobile IP
+    keyGenerator: (req: FastifyRequest) => `order:${req.user.id}`,
+  };
+  app.post("/v1/orders", { preHandler: guard("USER"), config: { rateLimit: orderLimit } }, async (req) => {
     const user = req.user;
     const key = req.headers["idempotency-key"];
     if (typeof key !== "string" || key.length < 8 || key.length > 100) {
       throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Please update the app and try again.");
     }
     // A retry of the same checkout must return the first order, never make a second one.
-    const existing = () =>
-      prisma.order.findUnique({
+    const existing = (db: Prisma.TransactionClient) =>
+      db.order.findUnique({
         where: { customerId_idempotencyKey: { customerId: user.id, idempotencyKey: key } },
         include: orderInclude,
       });
-    const earlier = await existing();
+    const earlier = await existing(prisma);
     if (earlier) return ok(orderView(earlier, "USER"));
 
     const body = parse(orderBody, req.body);
-    if (!user.phone) {
+    const customerPhone = user.phone;
+    if (!customerPhone) {
       throw new ApiError(403, "PHONE_REQUIRED", "Please verify your mobile number before ordering.");
     }
     if (body.paymentMethod === "UPI") {
@@ -123,15 +131,27 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
 
     const { vendor, lines, amounts } = await priceCart(prisma, body);
     const commissionPaise = Math.round((amounts.itemTotalPaise * vendor.commissionBps) / 10_000);
-    try {
-      const order = await prisma.order.create({
+    const order = await prisma.$transaction(async (tx) => {
+      // One checkout at a time per customer, so parallel requests cannot pass the limit or repeat an order.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR NO KEY UPDATE`;
+      const raced = await existing(tx);
+      if (raced) return raced;
+      const active = await tx.order.count({ where: { customerId: user.id, status: { in: ACTIVE } } });
+      if (active >= MAX_ACTIVE_ORDERS) {
+        throw new ApiError(
+          409,
+          "TOO_MANY_ACTIVE_ORDERS",
+          `You already have ${active} orders in progress. Please wait for one to be delivered.`,
+        );
+      }
+      return tx.order.create({
         data: {
           ...amounts,
           customerId: user.id,
           vendorId: vendor.id,
           idempotencyKey: key,
           paymentMethod: body.paymentMethod,
-          customerPhone: user.phone,
+          customerPhone,
           dropLat: body.dropLat,
           dropLng: body.dropLng,
           landmark: body.landmark,
@@ -145,12 +165,8 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
         },
         include: orderInclude,
       });
-      return ok(orderView(order, "USER"));
-    } catch (err) {
-      const raced = (err as { code?: string }).code === "P2002" ? await existing() : null;
-      if (!raced) throw err;
-      return ok(orderView(raced, "USER"));
-    }
+    });
+    return ok(orderView(order, "USER"));
   });
 
   app.get("/v1/orders", { preHandler: guard("USER") }, async (req) => {

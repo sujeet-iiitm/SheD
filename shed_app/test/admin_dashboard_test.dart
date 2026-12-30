@@ -116,6 +116,36 @@ void main() {
     expect(logs.any((l) => l.action == 'VERIFY_RIDER'), isTrue);
   });
 
+  testWidgets('admin can block COD for a customer and block a rider', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ShedApp()),
+    );
+    container.read(sessionProvider.notifier).signInDemo(Role.admin);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Customers'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Block COD'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('No COD'), findsOneWidget);
+    expect(find.text('Allow COD'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Riders'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Block').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(find.text('Blocked'), findsOneWidget);
+    expect(find.text('Unblock'), findsOneWidget);
+  });
+
   testWidgets('admin dashboard displays profit metrics and navigates across all 5 tabs', (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

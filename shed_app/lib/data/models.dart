@@ -273,6 +273,18 @@ class OrderStatusEntry {
   final String? note;
 }
 
+/// Why a rider could not hand over an order. [code] is what the server expects.
+enum DeliveryFailReason {
+  customerUnreachable('CUSTOMER_UNREACHABLE', 'Customer could not be reached'),
+  customerRefused('CUSTOMER_REFUSED', 'Customer refused the order'),
+  wrongAddress('WRONG_ADDRESS', 'Address was wrong or not found');
+
+  const DeliveryFailReason(this.code, this.label);
+
+  final String code;
+  final String label;
+}
+
 class Order {
   const Order({
     required this.id,
@@ -305,6 +317,10 @@ class Order {
     this.cancelReason,
     this.cashCollectedAt,
     this.commissionPaise,
+    this.vendorPhone,
+    this.vendorAddress,
+    this.vendorLat,
+    this.vendorLng,
   });
 
   final String id;
@@ -336,6 +352,12 @@ class Order {
 
   /// Fixed when the order was placed. Only sent to the shop and the admin.
   final int? commissionPaise;
+
+  /// Pickup details. Only sent to the assigned rider while the order is active.
+  final String? vendorPhone;
+  final String? vendorAddress;
+  final double? vendorLat;
+  final double? vendorLng;
   final DateTime createdAt;
   final List<OrderItemSnapshot> items;
   final List<OrderStatusEntry> history;
@@ -352,6 +374,7 @@ class Rider {
     required this.aadhaarLast4,
     required this.isVerified,
     required this.isAvailable,
+    this.isActive = true,
     this.verifiedAt,
     this.lastAssignedAt,
     this.lastLat,
@@ -370,6 +393,9 @@ class Rider {
   final bool isVerified;
   final DateTime? verifiedAt;
   final bool isAvailable;
+
+  /// False when the admin has blocked this rider.
+  final bool isActive;
   final DateTime? lastAssignedAt;
   final double? lastLat;
   final double? lastLng;
@@ -534,6 +560,20 @@ class AdminAuditEntry {
   final String entityId;
   final String summary;
   final DateTime createdAt;
+}
+
+class AdminCustomer {
+  const AdminCustomer({
+    required this.user,
+    required this.totalOrders,
+    required this.deliveredOrders,
+    required this.cancelledOrders,
+  });
+
+  final AppUser user;
+  final int totalOrders;
+  final int deliveredOrders;
+  final int cancelledOrders;
 }
 
 class AdminRiderSnapshot {

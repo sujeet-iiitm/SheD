@@ -7,6 +7,7 @@ import { buildApp } from "../src/app.js";
 import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
 import { assignWaitingOrders } from "../src/domain/dispatch.js";
+import { expirePendingOrders } from "../src/domain/orders.js";
 
 assert.match(env.DATABASE_URL, /_test(\?|$)/, "refusing to wipe a database that is not a test database");
 
@@ -302,7 +303,7 @@ test("orders accepted together are shared out, then go to the least recently ass
     where: { lastAssignedAt: { not: null } },
     orderBy: { lastAssignedAt: "asc" },
   });
-  assert.equal((await accepted(who, s)).riderId, oldest.id);
+  assert.equal((await accepted(await customer(), s)).riderId, oldest.id);
 });
 
 test("an order waits when nobody is online and is assigned when a rider arrives", async () => {
@@ -363,6 +364,132 @@ test("the rider is locked out after five wrong delivery codes", async () => {
   const deliver = (otp: string) => call(r.mail, "POST", `/v1/rider/orders/${id}/deliver`, { otp });
   for (let i = 0; i < 5; i++) assert.equal((await deliver(wrong)).code, "OTP_MISMATCH");
   assert.equal((await deliver(deliveryOtp)).code, "OTP_LOCKED");
+});
+
+// ---- Order safety ----
+
+const ADMIN = "admin@test.invalid";
+async function pickedUp(who: string, s: Shop, r: { mail: string }) {
+  const { id } = await accepted(who, s);
+  await setStatus(s, id, "PREPARING");
+  await setStatus(s, id, "READY");
+  return good(r.mail, "POST", `/v1/rider/orders/${id}/pickup`);
+}
+
+test("an order the shop ignores is cancelled after 10 minutes, but an accepted one is not", async () => {
+  const s = await shop();
+  const who = await customer();
+  const ignored = (await place(who, s)).data.id;
+  const taken = (await accepted(who, s)).id;
+  const status = async (id: string) => (await good(who, "GET", `/v1/orders/${id}`)).status;
+
+  await expirePendingOrders(prisma, new Date(Date.now() + 9 * 60_000));
+  assert.equal(await status(ignored), "PENDING");
+  await expirePendingOrders(prisma, new Date(Date.now() + 11 * 60_000));
+  assert.equal(await status(ignored), "CANCELLED");
+  assert.equal(await status(taken), "ACCEPTED");
+  assert.equal((await setStatus(s, ignored, "ACCEPTED")).code, "INVALID_TRANSITION");
+});
+
+test("a customer can have three active orders, even when sent in parallel", async () => {
+  const s = await shop();
+  const who = await customer();
+  const all = await Promise.all([1, 2, 3, 4, 5].map(() => place(who, s)));
+  assert.equal(all.filter((r) => r.status === 200).length, 3);
+  assert.equal(all.filter((r) => r.code === "TOO_MANY_ACTIVE_ORDERS").length, 2);
+  const placed = all.find((r) => r.status === 200)!.data;
+  assert.equal((await place(who, s, {}, placed.idempotencyKey)).data.id, placed.id); // a retry still works
+  await good(who, "POST", `/v1/orders/${placed.id}/cancel`, { reason: "" });
+  assert.equal((await place(who, s)).status, 200);
+});
+
+test("placing orders is rate limited per customer", async () => {
+  const s = await shop();
+  const [who, other] = [await customer(), await customer()];
+  const codes = [];
+  for (let i = 0; i < 11; i++) codes.push((await place(who, s, { items: [] })).code);
+  assert.equal(codes[9], "INVALID_INPUT");
+  assert.equal(codes[10], "RATE_LIMITED");
+  assert.equal((await place(other, s)).status, 200);
+});
+
+test("a shop can cancel with a reason until the rider picks up", async () => {
+  const s = await shop();
+  const r = await rider();
+  const who = await customer();
+  const cancel = (id: string, reason: string) =>
+    call(s.owner, "POST", `/v1/vendor/orders/${id}/status`, { status: "CANCELLED", reason });
+  const { id } = await accepted(who, s);
+  assert.equal((await cancel(id, "")).code, "INVALID_INPUT");
+  assert.equal((await cancel(id, "Paneer ran out")).data.status, "CANCELLED");
+  assert.equal((await good(who, "GET", `/v1/orders/${id}`)).cancelReason, "Paneer ran out");
+  assert.equal((await cancel((await pickedUp(who, s, r)).id, "Too late")).code, "INVALID_TRANSITION");
+  assert.equal((await cancel((await place(who, s)).data.id, "Not accepted yet")).code, "INVALID_TRANSITION");
+});
+
+test("the rider sees the shop only while delivering, and can report a failed delivery", async () => {
+  const s = await shop();
+  const [r, stranger] = [await rider(), await rider(false)];
+  const who = await customer();
+  const waiting = await accepted(who, s);
+  const fail = (id: string, reason: string, by = r.mail) =>
+    call(by, "POST", `/v1/rider/orders/${id}/fail`, { reason });
+  assert.equal((await fail(waiting.id, "WRONG_ADDRESS")).code, "INVALID_TRANSITION");
+
+  const order = await pickedUp(who, s, r);
+  assert.equal(order.vendorAddress, "GT Road");
+  assert.match(order.vendorPhone, /^\d{10}$/);
+  assert.equal((await good(who, "GET", `/v1/orders/${order.id}`)).vendorPhone, undefined);
+  assert.equal((await fail(order.id, "BORED")).code, "INVALID_INPUT");
+  assert.equal((await fail(order.id, "CUSTOMER_REFUSED", stranger.mail)).status, 404);
+  const failed = (await fail(order.id, "CUSTOMER_UNREACHABLE")).data;
+  assert.equal(failed.status, "CANCELLED");
+  assert.match(failed.cancelReason, /could not be reached/);
+  assert.equal(failed.vendorPhone, undefined);
+  assert.equal(failed.customerPhone, undefined);
+  assert.equal((await good(r.mail, "GET", "/v1/rider/cash")).collectedCodPaise, 0);
+});
+
+test("admin can find customers, block COD and block accounts", async () => {
+  const s = await shop();
+  const who = await customer();
+  await place(who, s);
+  const found = await good(ADMIN, "GET", `/v1/admin/customers?q=${who}`);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].totalOrders, 1);
+  assert.equal(found[0].firebaseUid, undefined);
+  const patch = (by: string, id: string, body: object) => call(by, "PATCH", `/v1/admin/users/${id}`, body);
+
+  assert.equal((await patch(who, found[0].id, { codBlocked: false })).status, 403);
+  assert.equal((await patch(ADMIN, found[0].id, {})).code, "INVALID_INPUT");
+  assert.equal((await patch(ADMIN, found[0].id, { codBlocked: true })).data.codBlocked, true);
+  assert.equal((await place(who, s)).code, "COD_BLOCKED");
+  await patch(ADMIN, found[0].id, { isActive: false });
+  assert.equal((await call(who, "GET", "/v1/orders")).code, "ACCOUNT_DISABLED");
+  assert.equal((await patch(ADMIN, found[0].id, { isActive: true })).data.codBlocked, true);
+  assert.equal((await call(who, "GET", "/v1/orders")).status, 200);
+
+  const id = async (email: string) => (await prisma.user.findUniqueOrThrow({ where: { email } })).id;
+  assert.equal((await patch(ADMIN, await id(ADMIN), { isActive: false })).code, "FORBIDDEN");
+  assert.equal((await patch(ADMIN, await id(s.owner), { isActive: false })).code, "USE_SHOP_SWITCH");
+});
+
+test("blocking a rider returns their waiting orders to the queue", async () => {
+  const s = await shop();
+  const r = await rider();
+  const who = await customer();
+  const onTheWay = await pickedUp(who, s, r);
+  const waiting = await accepted(who, s);
+  assert.equal(waiting.riderId, r.id);
+  const { userId } = (await good(ADMIN, "GET", "/v1/admin/riders"))[0].rider;
+  await good(ADMIN, "PATCH", `/v1/admin/users/${userId}`, { isActive: false });
+  assert.equal((await good(ADMIN, "GET", "/v1/admin/riders"))[0].rider.isActive, false);
+  assert.equal((await good(who, "GET", `/v1/orders/${waiting.id}`)).riderId, null);
+  assert.equal((await good(who, "GET", `/v1/orders/${onTheWay.id}`)).riderId, r.id);
+  const assign = await call(ADMIN, "POST", `/v1/admin/orders/${waiting.id}/assign`, { riderId: r.id });
+  assert.equal(assign.code, "RIDER_BLOCKED");
+  const next = await rider();
+  assert.equal((await good(who, "GET", `/v1/orders/${waiting.id}`)).riderId, next.id);
 });
 
 // ---- Admin ----

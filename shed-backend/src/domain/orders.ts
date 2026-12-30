@@ -8,9 +8,14 @@ export const ACTIVE: OrderStatus[] = ["PENDING", "ACCEPTED", "PREPARING", "READY
 export const orderInclude = {
   items: true,
   history: { orderBy: { createdAt: "asc" } },
-  vendor: { select: { name: true } },
+  vendor: { select: { name: true, contactPhone: true, address: true, lat: true, lng: true } },
   rider: { select: { user: { select: { name: true } } } },
 } satisfies OrderInclude;
+
+/** How long a shop has to accept an order before it is cancelled automatically. */
+export const ACCEPT_WITHIN_MS = 10 * 60_000;
+/** Limits fake Cash on Delivery orders. */
+export const MAX_ACTIVE_ORDERS = 3;
 
 export type FullOrder = OrderGetPayload<{ include: typeof orderInclude }>;
 
@@ -51,6 +56,13 @@ export function orderView(o: FullOrder, role: Role) {
     })),
     history: o.history.map((h) => ({ status: h.status, note: h.note, createdAt: h.createdAt })),
     ...(seesPhone && { customerPhone: o.customerPhone }),
+    ...(role === "RIDER" &&
+      ACTIVE.includes(o.status) && {
+        vendorPhone: o.vendor.contactPhone,
+        vendorAddress: o.vendor.address,
+        vendorLat: o.vendor.lat,
+        vendorLng: o.vendor.lng,
+      }),
     ...(role === "USER" && { deliveryOtp: o.deliveryOtp, idempotencyKey: o.idempotencyKey }),
     ...((role === "VENDOR" || role === "ADMIN") && { commissionPaise: o.commissionPaise }),
   };
@@ -73,7 +85,7 @@ type Move = {
   scope: { id: string; customerId?: string; vendorId?: string; riderId?: string };
   from: OrderStatus[];
   to: OrderStatus;
-  actorId: string;
+  actorId: string | null; // null = system
   note: string;
   data?: Partial<Pick<Order, "cancelReason" | "acceptedAt" | "deliveredAt" | "cashCollectedAt" | "paymentStatus">>;
   error?: string;
@@ -104,4 +116,32 @@ export async function moveOrder(tx: TransactionClient, { scope, from, to, actorI
     });
   }
   await tx.orderStatusHistory.create({ data: { orderId: scope.id, status: to, actorId, note } });
+}
+
+/** Cancels orders no shop accepted in time, so a customer is never left waiting. */
+export async function expirePendingOrders(prisma: PrismaClient, now = new Date()): Promise<void> {
+  const late = await prisma.order.findMany({
+    where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - ACCEPT_WITHIN_MS) } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+    take: 50,
+  });
+  const note = "The shop did not accept the order in time";
+  for (const { id } of late) {
+    try {
+      await prisma.$transaction((tx) =>
+        moveOrder(tx, {
+          scope: { id },
+          from: ["PENDING"],
+          to: "CANCELLED",
+          actorId: null,
+          note,
+          data: { cancelReason: note },
+        }),
+      );
+    } catch (err) {
+      // The shop or customer acted at the same moment; their change stands.
+      if (!(err instanceof ApiError)) throw err;
+    }
+  }
 }

@@ -32,6 +32,8 @@ Use the *direct* URL here, not the pooled one, because migrations need a real se
     npm run db:deploy && npm run db:seed
     unset DATABASE_URL
 
+If a setting is wrong, `/health` names it. `"db":"down"` with correct settings usually means the tables are missing.
+
 Vercel pauses the process between requests, so `src/background.ts` does the 30 s sweep during requests there.
 
 ## Database

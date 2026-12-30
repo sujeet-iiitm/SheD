@@ -13,8 +13,8 @@ const isJson = (text: string) => {
 const base = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
-  DATABASE_URL: z.string().min(1),
-  REDIS_URL: z.string().min(1),
+  DATABASE_URL: z.string().trim().regex(/^postgres(ql)?:\/\//, "must start with postgresql://"),
+  REDIS_URL: z.string().trim().regex(/^rediss?:\/\//, "must start with redis:// or rediss://"),
   SMS_PROVIDER: z.enum(["console", "gateway"]).default("console"),
   SMS_GATEWAY_URL: z.string().trim().default(""),
   SMS_GATEWAY_USERNAME: z.string().trim().default(""),
@@ -31,7 +31,7 @@ const base = z.object({
     .string()
     .trim()
     .default("")
-    .refine((v) => !v || isJson(v), { message: "FIREBASE_SERVICE_ACCOUNT_JSON must be the whole key file" }),
+    .refine((v) => !v || isJson(v), { message: "FIREBASE_SERVICE_ACCOUNT_JSON must be the whole key file, including the outer { and }" }),
   ALLOW_CONSOLE_OTP: z // testing only: lets production print OTPs in its log
     .enum(["true", "false"])
     .default("false")
@@ -61,4 +61,15 @@ const schema = base
     message: "SMS_PROVIDER=console prints OTPs in the log, so production needs SMS_PROVIDER=gateway (or ALLOW_CONSOLE_OTP=true while testing)",
   });
 
-export const env = schema.parse(process.env);
+const onVercel = schema
+  .refine((e) => !/(localhost|127\.0\.0\.1)[:/]/.test(e.DATABASE_URL), {
+    message: "DATABASE_URL points to localhost, which does not exist on Vercel. Use a hosted Postgres",
+  })
+  .refine((e) => !/(localhost|127\.0\.0\.1)([:/]|$)/.test(e.REDIS_URL), {
+    message: "REDIS_URL points to localhost, which does not exist on Vercel. Use a hosted Redis",
+  })
+  .refine((e) => !e.FIREBASE_SERVICE_ACCOUNT_PATH || e.FIREBASE_SERVICE_ACCOUNT_JSON, {
+    message: "Delete FIREBASE_SERVICE_ACCOUNT_PATH: the file is not on Vercel. Use FIREBASE_SERVICE_ACCOUNT_JSON",
+  });
+
+export const env = (process.env.VERCEL ? onVercel : schema).parse(process.env);

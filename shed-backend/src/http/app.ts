@@ -73,10 +73,22 @@ export async function buildApp({ prisma, redis, verifyToken, sendSms, notifier, 
     reply.code(404).send({ success: false, error: { code: "NOT_FOUND", message: "Not found." } }),
   );
 
-  app.get("/health", async () => {
-    await prisma.$queryRaw`SELECT 1`;
-    await redis.ping();
-    return { success: true, data: { db: "ok", redis: "ok" } };
+  app.get("/health", async (req, reply) => {
+    const check = (name: string, work: Promise<unknown>) =>
+      work.then(
+        () => "ok",
+        (err) => {
+          req.log.error({ err }, `${name} is not reachable`);
+          return "down";
+        },
+      );
+    const [db, cache] = await Promise.all([
+      // Reads a real table, so missing migrations show up too.
+      check("db", prisma.platformSetting.count()),
+      check("redis", redis.ping()),
+    ]);
+    const success = db === "ok" && cache === "ok";
+    return reply.code(success ? 200 : 503).send({ success, data: { db, redis: cache } });
   });
 
   // Called after Google sign-in and on app start. The role always comes from our database.

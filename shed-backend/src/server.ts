@@ -1,33 +1,28 @@
-import type { FastifyInstance } from "fastify"; // Vercel finds the entry point by its fastify import
-import { Redis } from "ioredis";
-import { verifyFirebaseToken } from "./auth/firebase.js";
-import { sendSms } from "./auth/sms.js";
-import { sweepOnRequests, sweepOnTimer } from "./background.js";
-import { env } from "./config/env.js";
-import { prisma } from "./db/prisma.js";
-import { buildApp } from "./http/app.js";
-import { makeSendPush } from "./push/fcm.js";
-import { makeNotifier } from "./push/notifier.js";
+import Fastify from "fastify"; // Vercel finds the entry point by its fastify import
+import { ZodError } from "zod";
 
-const redis = new Redis(env.REDIS_URL);
-const notifier = makeNotifier(prisma, makeSendPush());
-const app: FastifyInstance = await buildApp({ prisma, redis, verifyToken: verifyFirebaseToken, sendSms, notifier });
-redis.on("error", (err) => app.log.error(err));
-
-const deps = { app, prisma, redis, notifier };
-let stopSweep = () => {};
-if (process.env.VERCEL) sweepOnRequests(deps);
-else stopSweep = sweepOnTimer(deps);
-
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, async () => {
-    stopSweep();
-    await app.close();
-    await notifier.idle();
-    await prisma.$disconnect();
-    redis.disconnect();
-    process.exit(0);
-  });
+/** What is wrong with the settings: names and rules only, never values. */
+function problems(err: unknown): string[] {
+  if (err instanceof ZodError) return err.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": "));
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === "string" && code.startsWith("app/")) {
+    return ["The Firebase service account key is not valid. Check FIREBASE_SERVICE_ACCOUNT_JSON (or ..._PATH)"];
+  }
+  return ["Unexpected startup error. See the runtime logs"];
 }
 
-await app.listen({ port: env.PORT, host: "0.0.0.0" });
+try {
+  await import("./start.js");
+} catch (err) {
+  if (!process.env.VERCEL) throw err;
+  // Vercel would show only FUNCTION_INVOCATION_FAILED, so say which setting to fix instead.
+  console.error(err);
+  const app = Fastify();
+  app.setNotFoundHandler((_req, reply) =>
+    reply.code(503).send({
+      success: false,
+      error: { code: "NOT_CONFIGURED", message: "The server is not set up correctly.", problems: problems(err) },
+    }),
+  );
+  await app.listen({ port: 4000, host: "0.0.0.0" });
+}

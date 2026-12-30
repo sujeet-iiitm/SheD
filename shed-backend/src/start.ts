@@ -30,4 +30,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-await app.listen({ port: env.PORT, host: "0.0.0.0" });
+await app.ready();
+// Not awaited: Vercel takes over listen() and never reports it as done, so awaiting it would hang.
+app.listen({ port: env.PORT, host: "0.0.0.0" }).catch((err) => {
+  app.log.error(err);
+  process.exit(1);
+});

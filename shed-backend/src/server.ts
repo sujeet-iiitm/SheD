@@ -24,5 +24,6 @@ try {
       error: { code: "NOT_CONFIGURED", message: "The server is not set up correctly.", problems: problems(err) },
     }),
   );
-  await app.listen({ port: 4000, host: "0.0.0.0" });
+  await app.ready();
+  void app.listen({ port: 4000, host: "0.0.0.0" }); // not awaited, see start.ts
 }

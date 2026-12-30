@@ -57,13 +57,15 @@ export function assignRider(prisma: PrismaClient, orderId: string): Promise<stri
   });
 }
 
-/** Retries orders that found no rider earlier, oldest first. */
-export async function assignWaitingOrders(prisma: PrismaClient): Promise<void> {
+/** Retries orders that found no rider earlier, oldest first. Returns the orders that got one. */
+export async function assignWaitingOrders(prisma: PrismaClient): Promise<string[]> {
   const waiting = await prisma.order.findMany({
     where: { riderId: null, status: { in: WAITING } },
     orderBy: { createdAt: "asc" },
     select: { id: true },
     take: 50,
   });
-  for (const { id } of waiting) await assignRider(prisma, id);
+  const assigned: string[] = [];
+  for (const { id } of waiting) if (await assignRider(prisma, id)) assigned.push(id);
+  return assigned;
 }

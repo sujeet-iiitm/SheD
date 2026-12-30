@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
+import '../../core/auto_refresh.dart';
 import '../../core/money.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models.dart';
@@ -11,7 +12,8 @@ import '../addresses/address_providers.dart';
 import '../cart/cart_button.dart';
 import '../cart/cart_controller.dart';
 
-final vendorProvider = FutureProvider.family<Vendor, String>((ref, id) {
+final vendorProvider = FutureProvider.autoDispose.family<Vendor, String>((ref, id) {
+  autoRefresh(ref, every: shopRefresh);
   final address = ref.watch(activeAddressProvider);
   return ref.watch(repositoryProvider).vendor(
         id,
@@ -20,9 +22,10 @@ final vendorProvider = FutureProvider.family<Vendor, String>((ref, id) {
       );
 });
 
-final productsProvider = FutureProvider.family<List<Product>, String>(
-  (ref, id) => ref.watch(repositoryProvider).products(id),
-);
+final productsProvider = FutureProvider.autoDispose.family<List<Product>, String>((ref, id) {
+  autoRefresh(ref, every: shopRefresh);
+  return ref.watch(repositoryProvider).products(id);
+});
 
 class MenuScreen extends ConsumerWidget {
   const MenuScreen({super.key, required this.vendorId});
@@ -84,6 +87,15 @@ class MenuScreen extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: 12),
+              if (list.isEmpty)
+                const SizedBox(
+                  height: 300,
+                  child: EmptyStateView(
+                    icon: Icons.menu_book_outlined,
+                    title: 'Menu coming soon',
+                    subtitle: 'This shop has not added any items with a price yet.',
+                  ),
+                ),
               for (final entry in grouped.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),

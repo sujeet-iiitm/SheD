@@ -6,6 +6,7 @@ import '../../data/repository.dart';
 import '../auth/session.dart';
 
 final ownedRiderProvider = FutureProvider<Rider>((ref) async {
+  autoRefresh(ref, every: shopRefresh); // e.g. the admin has just verified this rider
   final user = ref.watch(sessionProvider);
   if (user == null || user.role != Role.rider) {
     throw const RepositoryException('Rider session required', code: 'FORBIDDEN');

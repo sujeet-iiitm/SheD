@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/money.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../core/widgets/try_action.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../auth/session.dart';
@@ -675,7 +676,7 @@ class _ShopsTab extends ConsumerWidget {
                           value: v.isActive,
                           onChanged: user == null
                               ? null
-                              : (active) async {
+                              : (active) => tryAction(context, () async {
                                   await ref.read(repositoryProvider).adminUpdateVendor(
                                         callerRole: user.role,
                                         actorId: user.id,
@@ -683,7 +684,7 @@ class _ShopsTab extends ConsumerWidget {
                                         isActive: active,
                                       );
                                   invalidateAdminData(ref);
-                                },
+                                }),
                         ),
                       ],
                     ),
@@ -887,14 +888,14 @@ class _RidersTab extends ConsumerWidget {
                           FilledButton(
                             onPressed: user == null
                                 ? null
-                                : () async {
+                                : () => tryAction(context, () async {
                                     await ref.read(repositoryProvider).adminVerifyRider(
                                           callerRole: user.role,
                                           actorId: user.id,
                                           riderId: r.id,
                                         );
                                     invalidateAdminData(ref);
-                                  },
+                                  }),
                             child: const Text('Verify rider'),
                           ),
                         OutlinedButton(

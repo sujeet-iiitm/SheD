@@ -12,6 +12,8 @@ import '../features/cart/cart_screen.dart';
 import '../features/checkout/checkout_screen.dart';
 import '../features/checkout/order_placed_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/intro/intro_screen.dart';
+import '../features/intro/intro_seen.dart';
 import '../features/menu/menu_screen.dart';
 import '../features/orders/order_detail_screen.dart';
 import '../features/orders/orders_screen.dart';
@@ -36,8 +38,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final user = ref.read(sessionProvider);
       final at = state.matchedLocation;
-      if (user == null) return at == '/login' ? null : '/login';
-      if (at == '/login') return homeFor(user.role);
+      if (user == null) {
+        final start = ref.read(introSeenProvider) ? '/login' : '/welcome';
+        return at == start ? null : start;
+      }
+      if (at == '/login' || at == '/welcome') return homeFor(user.role);
       // Staff stay on their own dashboard.
       if (user.role != Role.user && at != homeFor(user.role)) return homeFor(user.role);
       if (user.role == Role.user && ['/vendor', '/rider', '/admin'].contains(at)) {
@@ -46,6 +51,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
+      GoRoute(path: '/welcome', builder: (_, _) => const IntroScreen()),
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       GoRoute(
         path: '/verify-phone',

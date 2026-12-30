@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,11 +11,13 @@ import '../../core/money.dart';
 import '../../core/validators.dart';
 import '../../core/widgets/brand_widgets.dart';
 import '../../data/models.dart';
+import '../../data/push_service.dart';
 import '../../data/repository.dart';
 import '../addresses/address_providers.dart';
 import '../addresses/map_pin_picker.dart';
 import '../auth/session.dart';
 import '../cart/cart_controller.dart';
+import '../menu/menu_screen.dart';
 import '../orders/order_providers.dart';
 
 class Payment extends Notifier<PaymentMethod> {
@@ -137,6 +141,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       ref.read(cartProvider.notifier).clear();
       ref.invalidate(ordersProvider);
       if (!mounted) return;
+      unawaited(ref.read(pushServiceProvider).register(ask: true)); // now they want order updates
       context.go('/orders/${order.id}');
     } on RepositoryException catch (e) {
       if (mounted) setState(() => _submitError = e.message);
@@ -166,9 +171,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       _pinInitialized = true;
     }
 
-    final shopFuture = cart.vendorId == null
-        ? null
-        : ref.watch(repositoryProvider).vendor(cart.vendorId!);
+    final shop = cart.vendorId == null ? null : ref.watch(vendorProvider(cart.vendorId!)).value;
     final quoteAsync = ref.watch(checkoutQuoteProvider(DropPin(_dropLat, _dropLng)));
     final quote = quoteAsync.value;
     final codBlocked = user?.codBlocked ?? false;
@@ -254,22 +257,19 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                                   child: Center(child: CircularProgressIndicator()),
                                 ),
                                 error: (e, _) => Text('Map unavailable: $e'),
-                                data: (settings) => FutureBuilder<Vendor>(
-                                  future: shopFuture,
-                                  builder: (_, snap) => MapPinPicker(
-                                    settings: settings,
-                                    pinLat: _dropLat,
-                                    pinLng: _dropLng,
-                                    shopLat: snap.data?.lat,
-                                    shopLng: snap.data?.lng,
-                                    shopName: snap.data?.name,
-                                    height: 220,
-                                    onChanged: (lat, lng) => setState(() {
-                                      _dropLat = lat;
-                                      _dropLng = lng;
-                                      _submitError = null;
-                                    }),
-                                  ),
+                                data: (settings) => MapPinPicker(
+                                  settings: settings,
+                                  pinLat: _dropLat,
+                                  pinLng: _dropLng,
+                                  shopLat: shop?.lat,
+                                  shopLng: shop?.lng,
+                                  shopName: shop?.name,
+                                  height: 220,
+                                  onChanged: (lat, lng) => setState(() {
+                                    _dropLat = lat;
+                                    _dropLng = lng;
+                                    _submitError = null;
+                                  }),
                                 ),
                               ),
                             ),

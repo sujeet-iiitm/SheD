@@ -53,7 +53,7 @@ const failBody = z.object({
   reason: z.enum(Object.keys(FAIL_REASONS) as (keyof typeof FAIL_REASONS)[], "Choose why the delivery failed"),
 });
 
-export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
+export function riderRoutes({ app, prisma, redis, notifier, guard }: RouteDeps) {
   const riderOnly = { preHandler: guard("RIDER") };
 
   const me = async (user: User): Promise<RiderWithName> => {
@@ -76,7 +76,13 @@ export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
       include: riderInclude,
     });
     // Someone may have been waiting for a rider to come online.
-    if (isAvailable) await assignWaitingOrders(prisma).catch((err: unknown) => req.log.error(err));
+    if (isAvailable) {
+      try {
+        for (const id of await assignWaitingOrders(prisma)) notifier.order(id, "ASSIGNED");
+      } catch (err) {
+        req.log.error(err);
+      }
+    }
     return ok(riderView(updated));
   });
 
@@ -114,6 +120,7 @@ export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
         error: "The shop must mark this order Ready before pickup.",
       }),
     );
+    notifier.order(scope.id, "OUT_FOR_DELIVERY", req.user.id);
     return ok(await loadOrderView(prisma, scope, "RIDER"));
   });
 
@@ -149,6 +156,7 @@ export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
       }),
     );
     await redis.del(triesKey);
+    notifier.order(scope.id, "DELIVERED", req.user.id);
     return ok(await loadOrderView(prisma, scope, "RIDER"));
   });
 
@@ -166,6 +174,7 @@ export function riderRoutes({ app, prisma, redis, guard }: RouteDeps) {
         error: "Only an order you have picked up can be marked as failed.",
       }),
     );
+    notifier.order(scope.id, "CANCELLED", req.user.id);
     return ok(await loadOrderView(prisma, scope, "RIDER"));
   });
 

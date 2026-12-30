@@ -118,8 +118,8 @@ export async function moveOrder(tx: TransactionClient, { scope, from, to, actorI
   await tx.orderStatusHistory.create({ data: { orderId: scope.id, status: to, actorId, note } });
 }
 
-/** Cancels orders no shop accepted in time, so a customer is never left waiting. */
-export async function expirePendingOrders(prisma: PrismaClient, now = new Date()): Promise<void> {
+/** Cancels orders no shop accepted in time, so a customer is never left waiting. Returns their IDs. */
+export async function expirePendingOrders(prisma: PrismaClient, now = new Date()): Promise<string[]> {
   const late = await prisma.order.findMany({
     where: { status: "PENDING", createdAt: { lt: new Date(now.getTime() - ACCEPT_WITHIN_MS) } },
     orderBy: { createdAt: "asc" },
@@ -127,6 +127,7 @@ export async function expirePendingOrders(prisma: PrismaClient, now = new Date()
     take: 50,
   });
   const note = "The shop did not accept the order in time";
+  const expired: string[] = [];
   for (const { id } of late) {
     try {
       await prisma.$transaction((tx) =>
@@ -139,9 +140,11 @@ export async function expirePendingOrders(prisma: PrismaClient, now = new Date()
           data: { cancelReason: note },
         }),
       );
+      expired.push(id);
     } catch (err) {
       // The shop or customer acted at the same moment; their change stands.
       if (!(err instanceof ApiError)) throw err;
     }
   }
+  return expired;
 }

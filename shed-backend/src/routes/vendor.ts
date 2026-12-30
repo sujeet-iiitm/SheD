@@ -67,6 +67,8 @@ const variantBody = z.object({
   pricePaise,
   inStock: z.boolean().default(true),
 });
+// A new item may bring its first price, so both are saved together.
+const newItemBody = itemBody.extend({ variant: variantBody.optional() });
 const variantPatch = z.object({
   label: text("Variant label", 1, 40).optional(),
   pricePaise: pricePaise.optional(),
@@ -85,7 +87,7 @@ const PREVIOUS: Record<z.output<typeof statusBody>["status"], OrderStatus[]> = {
   CANCELLED: ["ACCEPTED", "PREPARING", "READY"], // e.g. an item ran out; not after pickup
 };
 
-export function vendorRoutes({ app, prisma, guard }: RouteDeps) {
+export function vendorRoutes({ app, prisma, notifier, guard }: RouteDeps) {
   const vendorOnly = { preHandler: guard("VENDOR") };
 
   // Every route below works on the caller's own shop; the app never chooses the shop ID.
@@ -137,14 +139,19 @@ export function vendorRoutes({ app, prisma, guard }: RouteDeps) {
   });
 
   app.post("/v1/vendor/items", vendorOnly, async (req) => {
-    const body = parse(itemBody, req.body);
+    const { variant, ...body } = parse(newItemBody, req.body);
     const shop = await myShop(req.user);
     await requireCategory(body.categoryId, shop.id);
     if (shop.type === "FOOD" && body.isVeg == null) {
       throw new ApiError(400, "VEG_REQUIRED", "Please mark this dish as veg or non-veg.");
     }
     const item = await prisma.menuItem.create({
-      data: { ...body, vendorId: shop.id, isVeg: shop.type === "FOOD" ? body.isVeg! : null },
+      data: {
+        ...body,
+        vendorId: shop.id,
+        isVeg: shop.type === "FOOD" ? body.isVeg! : null,
+        ...(variant && { variants: { create: variant } }),
+      },
       include: productInclude,
     });
     return ok(productView(item));
@@ -216,9 +223,13 @@ export function vendorRoutes({ app, prisma, guard }: RouteDeps) {
         },
       }),
     );
+    notifier.order(scope.id, body.status, req.user.id);
     if (body.status === "ACCEPTED") {
-      // The order is already accepted; if this fails, the background sweep tries again.
-      await assignRider(prisma, scope.id).catch((err: unknown) => req.log.error(err));
+      try {
+        if (await assignRider(prisma, scope.id)) notifier.order(scope.id, "ASSIGNED");
+      } catch (err) {
+        req.log.error(err); // the order is already accepted; the background sweep tries again
+      }
     }
     return ok(await loadOrderView(prisma, scope, "VENDOR"));
   });

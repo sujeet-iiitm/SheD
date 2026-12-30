@@ -197,6 +197,14 @@ class Variant {
   final bool inStock;
 }
 
+/// The first size and price of a new menu item.
+class NewPrice {
+  const NewPrice(this.label, this.pricePaise);
+
+  final String label;
+  final int pricePaise;
+}
+
 class Product {
   const Product({
     required this.id,

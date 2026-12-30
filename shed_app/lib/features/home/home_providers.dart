@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auto_refresh.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../addresses/address_providers.dart';
@@ -37,6 +38,7 @@ final activeSearchQueryProvider = Provider<String>((ref) {
 });
 
 final vendorsProvider = FutureProvider<List<Vendor>>((ref) {
+  autoRefresh(ref, every: shopRefresh);
   final tab = ref.watch(tabProvider);
   final query = ref.watch(activeSearchQueryProvider);
   final address = ref.watch(activeAddressProvider);

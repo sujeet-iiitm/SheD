@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme.dart';
 import '../../core/money.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../core/widgets/try_action.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../auth/session.dart';
@@ -441,6 +442,8 @@ class _VendorMenuTab extends ConsumerWidget {
     final descCtrl = TextEditingController(text: existing?.description ?? '');
     String categoryId = existing?.categoryId ?? categories.first.id;
     bool isVeg = existing?.isVeg ?? true;
+    final sizeCtrl = TextEditingController(text: 'Regular');
+    final priceCtrl = TextEditingController();
     bool inStock = existing?.inStock ?? true;
 
     final saved = await showDialog<bool>(
@@ -478,6 +481,36 @@ class _VendorMenuTab extends ConsumerWidget {
                     maxLength: 160,
                     decoration: const InputDecoration(labelText: 'Description', counterText: ''),
                   ),
+                  if (existing == null) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: sizeCtrl,
+                            maxLength: 40,
+                            decoration: const InputDecoration(
+                              labelText: 'Size',
+                              hintText: 'Full, 500g',
+                              counterText: '',
+                            ),
+                            validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a size' : null,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextFormField(
+                            controller: priceCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: 'Price (₹)', prefixText: '₹ '),
+                            validator: (v) =>
+                                parseRupeesToPaise(v ?? '') == null ? 'Enter a price' : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (shop.type == VendorType.food) ...[
                     const SizedBox(height: 6),
                     SwitchListTile(
@@ -492,19 +525,6 @@ class _VendorMenuTab extends ConsumerWidget {
                     title: const Text('In stock'),
                     value: inStock,
                     onChanged: (v) => setDialogState(() => inStock = v),
-                  ),
-                  const SizedBox(height: 6),
-                  const Row(
-                    children: [
-                      Icon(Icons.cloud_upload_outlined, size: 16, color: ShedTheme.mutedText),
-                      SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          'Image upload connects to Cloudinary signed API in the integration step.',
-                          style: TextStyle(fontSize: 11.5, color: ShedTheme.mutedText),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
@@ -525,6 +545,7 @@ class _VendorMenuTab extends ConsumerWidget {
 
     final name = nameCtrl.text.trim();
     final desc = descCtrl.text.trim();
+    final pricePaise = parseRupeesToPaise(priceCtrl.text);
     if (saved != true) return;
     final user = ref.read(sessionProvider);
     if (user == null) return;
@@ -538,6 +559,9 @@ class _VendorMenuTab extends ConsumerWidget {
             description: desc,
             isVeg: shop.type == VendorType.food ? isVeg : null,
             inStock: inStock,
+            price: existing == null && pricePaise != null
+                ? NewPrice(sizeCtrl.text.trim(), pricePaise)
+                : null,
           );
       ref.invalidate(vendorMenuProvider);
     } on RepositoryException catch (e) {
@@ -554,7 +578,7 @@ class _VendorMenuTab extends ConsumerWidget {
   }) async {
     final form = GlobalKey<FormState>();
     // Not disposed here: the dialog still uses it while it animates closed.
-    final labelCtrl = TextEditingController(text: existing?.label ?? '');
+    final labelCtrl = TextEditingController(text: existing?.label ?? (item.variants.isEmpty ? 'Regular' : ''));
     final priceCtrl = TextEditingController(
       text: existing == null
           ? ''
@@ -566,7 +590,7 @@ class _VendorMenuTab extends ConsumerWidget {
       context: context,
       builder: (dialog) => StatefulBuilder(
         builder: (dialog, setDialogState) => AlertDialog(
-          title: Text(existing == null ? 'Add variant to ${item.name}' : 'Edit variant'),
+          title: Text(existing == null ? 'Price for ${item.name}' : 'Edit price'),
           content: Form(
             key: form,
             child: Column(
@@ -576,11 +600,11 @@ class _VendorMenuTab extends ConsumerWidget {
                   controller: labelCtrl,
                   maxLength: 40,
                   decoration: const InputDecoration(
-                    labelText: 'Variant label',
+                    labelText: 'Size',
                     hintText: 'Half, Full, 500g, 1L',
                     counterText: '',
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a label' : null,
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a size' : null,
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
@@ -717,7 +741,7 @@ class _VendorMenuTab extends ConsumerWidget {
                               value: item.inStock,
                               onChanged: user == null
                                   ? null
-                                  : (value) async {
+                                  : (value) => tryAction(context, () async {
                                       await ref.read(repositoryProvider).toggleItemStock(
                                             shop.id,
                                             item.id,
@@ -725,11 +749,23 @@ class _VendorMenuTab extends ConsumerWidget {
                                             ownerId: user.id,
                                           );
                                       ref.invalidate(vendorMenuProvider);
-                                    },
+                                    }),
                             ),
                           ],
                         ),
                         const Divider(),
+                        if (item.variants.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8),
+                            child: Text(
+                              'No price yet, so customers cannot see this item.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: ShedTheme.nonVegRed,
+                              ),
+                            ),
+                          ),
                         for (final variant in item.variants)
                           Row(
                             children: [
@@ -752,7 +788,7 @@ class _VendorMenuTab extends ConsumerWidget {
                                 value: variant.inStock,
                                 onChanged: user == null
                                     ? null
-                                    : (value) async {
+                                    : (value) => tryAction(context, () async {
                                         await ref.read(repositoryProvider).toggleVariantStock(
                                               shop.id,
                                               item.id,
@@ -761,7 +797,7 @@ class _VendorMenuTab extends ConsumerWidget {
                                               ownerId: user.id,
                                             );
                                         ref.invalidate(vendorMenuProvider);
-                                      },
+                                      }),
                               ),
                             ],
                           ),
@@ -770,7 +806,7 @@ class _VendorMenuTab extends ConsumerWidget {
                           child: TextButton.icon(
                             onPressed: () => _editVariant(context, ref, item),
                             icon: const Icon(Icons.add, size: 16),
-                            label: const Text('Add variant'),
+                            label: Text(item.variants.isEmpty ? 'Set price' : 'Add another size'),
                           ),
                         ),
                       ],
@@ -818,21 +854,23 @@ class _VendorShopTab extends ConsumerWidget {
               style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             subtitle: Text(
-              shop.isOpen
+              !shop.isActive
+                  ? 'SheD has switched this shop off. Please contact support.'
+                  : shop.isOpen
                   ? 'Customers in Sherghati can place new orders.'
                   : 'New orders are paused until you open again.',
             ),
             value: shop.isOpen,
             onChanged: user == null
                 ? null
-                : (value) async {
+                : (value) => tryAction(context, () async {
                     await ref.read(repositoryProvider).setVendorOpen(
                           shop.id,
                           value,
                           ownerId: user.id,
                         );
                     ref.invalidate(ownedVendorProvider);
-                  },
+                  }),
           ),
         ),
         const SizedBox(height: 12),

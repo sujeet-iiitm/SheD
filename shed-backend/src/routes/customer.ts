@@ -48,7 +48,7 @@ const shopView = (v: Vendor, s: PlatformSetting, at: z.output<typeof near>) => (
   distanceKm: roadKm(v, { lat: at.lat ?? s.centerLat, lng: at.lng ?? s.centerLng }, s),
 });
 
-export function customerRoutes({ app, prisma, guard }: RouteDeps) {
+export function customerRoutes({ app, prisma, notifier, guard }: RouteDeps) {
   app.get("/v1/vendors", { preHandler: guard() }, async (req) => {
     const query = parse(vendorQuery, req.query);
     const has = { contains: query.q, mode: "insensitive" as const };
@@ -84,7 +84,12 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
 
   app.get<IdParams>("/v1/vendors/:id/menu", { preHandler: guard() }, async (req) => {
     const items = await prisma.menuItem.findMany({
-      where: { vendor: visibleTo(req.params.id, req.user), isDeleted: false },
+      where: {
+        vendor: visibleTo(req.params.id, req.user),
+        isDeleted: false,
+        // Customers cannot order an item without a price; the shop still sees it, to add one.
+        ...(req.user.role === "USER" && { variants: { some: { isDeleted: false } } }),
+      },
       include: productInclude,
       orderBy: [{ category: { sortOrder: "asc" } }, { createdAt: "asc" }],
     });
@@ -131,11 +136,11 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
 
     const { vendor, lines, amounts } = await priceCart(prisma, body);
     const commissionPaise = Math.round((amounts.itemTotalPaise * vendor.commissionBps) / 10_000);
-    const order = await prisma.$transaction(async (tx) => {
+    const { order, isNew } = await prisma.$transaction(async (tx) => {
       // One checkout at a time per customer, so parallel requests cannot pass the limit or repeat an order.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id} FOR NO KEY UPDATE`;
       const raced = await existing(tx);
-      if (raced) return raced;
+      if (raced) return { order: raced, isNew: false };
       const active = await tx.order.count({ where: { customerId: user.id, status: { in: ACTIVE } } });
       if (active >= MAX_ACTIVE_ORDERS) {
         throw new ApiError(
@@ -144,7 +149,7 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
           `You already have ${active} orders in progress. Please wait for one to be delivered.`,
         );
       }
-      return tx.order.create({
+      const created = await tx.order.create({
         data: {
           ...amounts,
           customerId: user.id,
@@ -165,7 +170,9 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
         },
         include: orderInclude,
       });
+      return { order: created, isNew: true };
     });
+    if (isNew) notifier.order(order.id, "PLACED", user.id);
     return ok(orderView(order, "USER"));
   });
 
@@ -197,6 +204,7 @@ export function customerRoutes({ app, prisma, guard }: RouteDeps) {
         error: "This order can no longer be cancelled because the shop has started preparing it.",
       }),
     );
+    notifier.order(scope.id, "CANCELLED", req.user.id);
     return ok(await loadOrderView(prisma, scope, "USER"));
   });
 }

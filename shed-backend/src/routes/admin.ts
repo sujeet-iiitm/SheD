@@ -118,7 +118,7 @@ async function staffAccount(tx: Prisma.TransactionClient, address: string, role:
   });
 }
 
-export function adminRoutes({ app, prisma, guard }: RouteDeps) {
+export function adminRoutes({ app, prisma, notifier, guard }: RouteDeps) {
   const adminOnly = { preHandler: guard("ADMIN") };
 
   app.get("/v1/admin/overview", adminOnly, async (req) => {
@@ -245,6 +245,7 @@ export function adminRoutes({ app, prisma, guard }: RouteDeps) {
       });
       await log(tx, req.user.id, "ASSIGN_RIDER", "Order", id, `Assigned order #${order.orderNo} to ${name}`);
     });
+    notifier.order(id, "ASSIGNED", req.user.id);
     return ok(await loadOrderView(prisma, { id }, "ADMIN"));
   });
 
@@ -264,6 +265,7 @@ export function adminRoutes({ app, prisma, guard }: RouteDeps) {
       const { orderNo } = await tx.order.findUniqueOrThrow({ where: { id } });
       await log(tx, req.user.id, "CANCEL_ORDER", "Order", id, `Cancelled order #${orderNo}: ${note}`);
     });
+    notifier.order(id, "CANCELLED", req.user.id);
     return ok(await loadOrderView(prisma, { id }, "ADMIN"));
   });
 

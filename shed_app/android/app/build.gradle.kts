@@ -1,3 +1,5 @@
+import groovy.json.JsonSlurper
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -28,6 +30,25 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
+
+    // Lets Firebase start natively, so notifications work while the app is closed.
+    // These are the values the google-services plugin would generate.
+    buildFeatures.resValues = true
+    val firebaseFile = rootProject.file("../firebase.json")
+    if (firebaseFile.exists()) {
+        val firebase = JsonSlurper().parse(firebaseFile) as Map<*, *>
+        for ((resource, key) in mapOf(
+            "google_app_id" to "FIREBASE_ANDROID_APP_ID",
+            "google_api_key" to "FIREBASE_ANDROID_API_KEY",
+            "gcm_defaultSenderId" to "FIREBASE_MESSAGING_SENDER_ID",
+            "project_id" to "FIREBASE_PROJECT_ID",
+        )) {
+            defaultConfig.resValue("string", resource, firebase[key] as? String ?: "")
+        }
+    }
+
+    // Android's release lint crashes on JDK 17 (it calls List.removeLast, added in JDK 21).
+    lint.checkReleaseBuilds = false
 
     buildTypes {
         release {

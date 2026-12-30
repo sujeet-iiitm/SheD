@@ -6,6 +6,7 @@ import '../../data/repository.dart';
 import '../auth/session.dart';
 
 final ownedVendorProvider = FutureProvider<Vendor>((ref) async {
+  autoRefresh(ref, every: shopRefresh);
   final user = ref.watch(sessionProvider);
   if (user == null || user.role != Role.vendor) {
     throw const RepositoryException('Vendor session required', code: 'FORBIDDEN');

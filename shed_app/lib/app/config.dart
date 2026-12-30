@@ -2,14 +2,14 @@ import 'package:flutter/foundation.dart';
 
 /// Build-time configuration flags.
 ///
-/// Production builds should pass `--dart-define=DEMO_MODE=false`
-/// and `--dart-define=API_BASE_URL=https://api.your-domain.in`.
+/// Production builds should pass `--dart-define=DEMO_MODE=false`.
+/// For a backend on this computer, add `--dart-define=API_BASE_URL=http://localhost:4000`.
 abstract final class AppConfig {
   static const bool demoMode = bool.fromEnvironment('DEMO_MODE', defaultValue: true);
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:4000',
+    defaultValue: 'https://shed-backend.vercel.app',
   );
 
   // Sherghati town centre defaults (overridden by PlatformSettings from server)
@@ -39,6 +39,9 @@ abstract final class FirebaseConfig {
 
   /// The *Web* OAuth client ID. Android needs it too, to get an ID token.
   static const String googleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
+  /// Public key for browser notifications. Empty = no notifications on web.
+  static const String webVapidKey = String.fromEnvironment('FIREBASE_WEB_VAPID_KEY');
 
   static const bool isConfigured = projectId != '' &&
       messagingSenderId != '' &&

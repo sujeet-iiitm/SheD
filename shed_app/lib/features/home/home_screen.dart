@@ -307,7 +307,8 @@ class _VendorCard extends StatelessWidget {
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: vendor.isOpen ? () => context.push('/shop/${vendor.id}') : null,
+        // A closed shop's menu can still be browsed; ordering is paused there.
+        onTap: () => context.push('/shop/${vendor.id}'),
         child: Opacity(
           opacity: vendor.isOpen ? 1.0 : 0.65,
           child: Padding(

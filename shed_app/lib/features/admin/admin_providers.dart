@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auto_refresh.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../auth/session.dart';
@@ -47,12 +48,14 @@ Role _requireAdminRole(Ref ref) {
 }
 
 final adminOverviewProvider = FutureProvider<AdminOverviewMetrics>((ref) {
+  autoRefresh(ref, every: shopRefresh);
   final role = _requireAdminRole(ref);
   final range = ref.watch(adminRangeProvider);
   return ref.watch(repositoryProvider).adminOverview(callerRole: role, range: range);
 });
 
 final adminOrdersProvider = FutureProvider<List<Order>>((ref) {
+  autoRefresh(ref, every: shopRefresh);
   final role = _requireAdminRole(ref);
   final range = ref.watch(adminRangeProvider);
   final vendorId = ref.watch(adminOrderVendorFilterProvider);
@@ -75,6 +78,7 @@ final adminCustomersProvider =
 });
 
 final adminRidersProvider = FutureProvider<List<AdminRiderSnapshot>>((ref) {
+  autoRefresh(ref, every: shopRefresh);
   final role = _requireAdminRole(ref);
   return ref.watch(repositoryProvider).adminRiders(callerRole: role);
 });

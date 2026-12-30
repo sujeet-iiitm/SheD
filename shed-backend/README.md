@@ -11,6 +11,29 @@ Check: http://localhost:4000/health
     npm run build
     npm start
 
+## Vercel (https://shed-backend.vercel.app)
+Set these in Project > Settings > Environment Variables, then redeploy:
+
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | hosted Postgres, the *pooled* URL. `localhost` cannot work there |
+| `REDIS_URL` | hosted Redis, `rediss://...` |
+| `OTP_SECRET` | a new one: `openssl rand -hex 32` |
+| `FIREBASE_PROJECT_ID` | same as `.env` |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | whole content of `serviceAccount.json`. Do not set `..._PATH` |
+| `CORS_ORIGINS` | web app origins, e.g. `http://localhost:5000` while testing. Android does not need it |
+| `TRUST_PROXY` | `true` |
+| `SMS_PROVIDER` | `gateway` with `SMS_GATEWAY_...`; or `console` plus `ALLOW_CONSOLE_OTP=true` while testing |
+
+Create the tables and admin once, and run `db:deploy` again after each new migration.
+Use the *direct* URL here, not the pooled one, because migrations need a real session:
+
+    read -rsp "Database URL: " DATABASE_URL && export DATABASE_URL
+    npm run db:deploy && npm run db:seed
+    unset DATABASE_URL
+
+Vercel pauses the process between requests, so `src/background.ts` does the 30 s sweep during requests there.
+
 ## Database
     npm run db:migrate   # after editing schema.prisma
     npm run db:studio    # browse data
@@ -34,5 +57,23 @@ Uses its own database (`shed_test`, created automatically) and Redis DB 1, never
   - A shop can cancel with a reason until pickup. A rider can report a failed delivery after pickup.
 - `src/domain/pricing.ts`: fees, distance and ETA. The app's own numbers are never trusted.
 
+## OTP by SMS
+Codes are sent by your own Android phone and SIM, using the free app "SMS Gateway for Android" (https://sms-gate.app).
+1. Install the app, allow SMS, switch battery optimisation off for it, then start it in one of two modes:
+   - **Local Server**: phone and computer on the same Wi-Fi. Nothing passes through a third party.
+     URL: `http://<phone-ip>:8080/message`
+   - **Cloud Server**: works from any network, needed once this backend is hosted.
+     Numbers and codes pass through api.sms-gate.app. URL: `https://api.sms-gate.app/3rdparty/v1/messages`
+2. Put the URL, username and password shown in the app into `.env` (`SMS_GATEWAY_...`).
+3. `npm run sms:test 98XXXXXXXX` sends one SMS and reports whether the phone sent it.
+4. Set `SMS_PROVIDER=gateway` and restart. `console` goes back to printing codes here.
+
+This suits testing and a small launch: operators cap daily SMS per SIM, and OTPs stop if the phone is off.
+For more volume, use a DLT-registered SMS provider; only `src/auth/sms.ts` has to change.
+
+## Push notifications
+Set `FIREBASE_SERVICE_ACCOUNT_PATH` in `.env` (see `shed_app/INTEGRATION_KEYS.md`). When empty, they are printed here.
+`src/push/notifier.ts` decides who hears about each order event. It never includes OTPs, phones or addresses.
+
 ## Not built yet
-UPI payments (PhonePe), image uploads and push notifications. Until UPI exists, the app offers only Cash on Delivery.
+UPI payments (PhonePe) and image uploads. Until UPI exists, the app offers only Cash on Delivery.

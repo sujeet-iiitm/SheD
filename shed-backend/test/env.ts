@@ -11,3 +11,5 @@ redis.pathname = "/1";
 process.env.REDIS_URL = redis.toString();
 process.env.NODE_ENV = "test";
 process.env.SMS_PROVIDER = "console";
+process.env.FIREBASE_SERVICE_ACCOUNT_PATH = "";
+process.env.FIREBASE_SERVICE_ACCOUNT_JSON = "";

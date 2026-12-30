@@ -204,6 +204,7 @@ class ApiRepository implements ShedRepository {
     required String description,
     bool? isVeg,
     required bool inStock,
+    NewPrice? price,
   }) async {
     final payload = {
       'categoryId': categoryId,
@@ -213,7 +214,10 @@ class ApiRepository implements ShedRepository {
       'inStock': inStock,
     };
     final res = itemId == null
-        ? await _client.post('/v1/vendor/items', data: payload)
+        ? await _client.post('/v1/vendor/items', data: {
+            ...payload,
+            if (price != null) 'variant': {'label': price.label, 'pricePaise': price.pricePaise},
+          })
         : await _client.patch('/v1/vendor/items/$itemId', data: payload);
     return ApiMappers.productFromJson(_map(res));
   }

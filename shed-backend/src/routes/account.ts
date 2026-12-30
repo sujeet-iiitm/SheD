@@ -8,6 +8,7 @@ import { lat, lng, parse, phone, text } from "../http/validate.js";
 import { type IdParams, ok, type RouteDeps } from "./deps.js";
 
 const MAX_ADDRESSES = 20;
+const MAX_DEVICES = 10;
 
 const otpSend = z.object({ phone });
 const otpVerify = z.object({ phone, code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit OTP") });
@@ -17,6 +18,9 @@ const addressBody = z.object({
   lng,
   landmark: text("Landmark", 5, 120),
 });
+
+const deviceToken = z.string().trim().min(20).max(4096);
+const deviceBody = z.object({ token: deviceToken, platform: z.enum(["ANDROID", "WEB"]) });
 
 const addressView = (a: Address) => ({ id: a.id, label: a.label, lat: a.lat, lng: a.lng, landmark: a.landmark });
 
@@ -45,6 +49,31 @@ export function accountRoutes({ app, prisma, redis, sendSms, guard }: RouteDeps)
       throw new ApiError(409, "PHONE_IN_USE", "This number is already linked to another SheD account.");
     }
     return ok({ phone: body.phone });
+  });
+
+  // A device belongs to whoever signed in on it last.
+  app.post("/v1/devices", { preHandler: guard() }, async (req) => {
+    const { token, platform } = parse(deviceBody, req.body);
+    const userId = req.user.id;
+    await prisma.deviceToken.upsert({
+      where: { token },
+      update: { userId, platform },
+      create: { token, userId, platform },
+    });
+    const extra = await prisma.deviceToken.findMany({
+      where: { userId },
+      orderBy: { updatedAt: "desc" },
+      skip: MAX_DEVICES,
+      select: { token: true },
+    });
+    if (extra.length) await prisma.deviceToken.deleteMany({ where: { token: { in: extra.map((d) => d.token) } } });
+    return ok(null);
+  });
+
+  app.post("/v1/devices/remove", { preHandler: guard() }, async (req) => {
+    const { token } = parse(z.object({ token: deviceToken }), req.body);
+    await prisma.deviceToken.deleteMany({ where: { token, userId: req.user.id } });
+    return ok(null);
   });
 
   app.get("/v1/addresses", { preHandler: guard() }, async (req) => {

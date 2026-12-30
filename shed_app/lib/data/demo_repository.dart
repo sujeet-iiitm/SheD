@@ -1234,6 +1234,7 @@ class DemoRepository implements ShedRepository {
     required String description,
     bool? isVeg,
     required bool inStock,
+    NewPrice? price,
   }) async {
     final shop = _requireOwnedVendor(vendorId, ownerId);
     final trimmedName = name.trim();
@@ -1260,7 +1261,9 @@ class DemoRepository implements ShedRepository {
         description: description.trim(),
         isVeg: vegFlag,
         inStock: inStock,
-        variants: const [],
+        variants: [
+          if (price != null) Variant('v-${_variantCounter++}', price.label, price.pricePaise),
+        ],
       );
       _products = [..._products, item];
       return item;

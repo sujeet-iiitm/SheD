@@ -73,6 +73,7 @@ abstract class ShedRepository {
     String name, {
     required String ownerId,
   });
+  /// [price] is only used for a new item.
   Future<Product> saveMenuItem({
     required String vendorId,
     required String ownerId,
@@ -82,6 +83,7 @@ abstract class ShedRepository {
     required String description,
     bool? isVeg,
     required bool inStock,
+    NewPrice? price,
   });
   Future<Product> toggleItemStock(
     String vendorId,

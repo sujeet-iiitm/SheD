@@ -3,17 +3,25 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { Redis } from "ioredis";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "../src/http/app.js";
 import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
 import { assignWaitingOrders } from "../src/domain/dispatch.js";
 import { expirePendingOrders } from "../src/domain/orders.js";
+import type { PushMessage } from "../src/push/fcm.js";
+import { makeNotifier } from "../src/push/notifier.js";
 
 assert.match(env.DATABASE_URL, /_test(\?|$)/, "refusing to wipe a database that is not a test database");
 
 const redis = new Redis(env.REDIS_URL);
 const sms: string[] = [];
 let smsWorks = true;
+const pushes: (PushMessage & { tokens: string[] })[] = [];
+let deadTokens: string[] = [];
+const notifier = makeNotifier(prisma, async (tokens, message) => {
+  pushes.push({ ...message, tokens });
+  return tokens.filter((t) => deadTokens.includes(t));
+});
 let app: Awaited<ReturnType<typeof buildApp>>;
 
 const CENTER = { lat: 24.56167, lng: 84.79528 };
@@ -88,6 +96,7 @@ before(async () => {
   app = await buildApp({
     prisma,
     redis,
+    notifier,
     logger: false,
     verifyToken: async (t) => ({ uid: t, email: t, emailVerified: true, name: "Test" }),
     sendSms: async (_phone, message) => {
@@ -98,6 +107,9 @@ before(async () => {
 });
 beforeEach(async () => {
   smsWorks = true;
+  await notifier.idle();
+  pushes.length = 0;
+  deadTokens = [];
   await redis.flushdb();
   await prisma.$executeRaw`TRUNCATE "OrderStatusHistory","OrderItem","Order","VendorPayout","RiderCashDeposit","Rider",
     "ItemVariant","MenuItem","Category","Vendor","Address","AuditLog","PlatformSetting" CASCADE`;
@@ -112,6 +124,7 @@ beforeEach(async () => {
 });
 after(async () => {
   await app.close();
+  await notifier.idle();
   await prisma.$disconnect();
   redis.disconnect();
 });
@@ -287,6 +300,21 @@ test("addresses belong to one user and must be in the zone", async () => {
   assert.equal((await good(a, "GET", "/v1/addresses")).length, 1);
   await good(a, "DELETE", `/v1/addresses/${saved.id}`);
   assert.equal((await good(a, "GET", "/v1/addresses")).length, 0);
+});
+
+test("an item can be added with its price, and customers never see one without", async () => {
+  const s = await shop();
+  const who = await customer();
+  const cat = (await good(s.owner, "GET", "/v1/vendor/categories"))[0].id;
+  const add = (body: object) => call(s.owner, "POST", "/v1/vendor/items", { categoryId: cat, isVeg: true, ...body });
+  const priced = (await add({ name: "Samosa", variant: { label: "Regular", pricePaise: 1000 } })).data;
+  assert.equal(priced.variants[0].pricePaise, 1000);
+  assert.equal((await add({ name: "Free", variant: { label: "Regular", pricePaise: 0 } })).code, "INVALID_INPUT");
+  await add({ name: "No price yet" });
+  const names = async (by: string) =>
+    (await good(by, "GET", `/v1/vendors/${s.id}/menu`)).map((i: { name: string }) => i.name);
+  assert.deepEqual(await names(who), ["Paneer", "Samosa"]);
+  assert.deepEqual(await names(s.owner), ["Paneer", "Samosa", "No price yet"]);
 });
 
 // ---- Dispatch ----
@@ -490,6 +518,85 @@ test("blocking a rider returns their waiting orders to the queue", async () => {
   assert.equal(assign.code, "RIDER_BLOCKED");
   const next = await rider();
   assert.equal((await good(who, "GET", `/v1/orders/${waiting.id}`)).riderId, next.id);
+});
+
+// ---- Push notifications ----
+
+const deviceOf = (who: string) => `device-of-${who}`;
+const register = (who: string, token = deviceOf(who)) =>
+  good(who, "POST", "/v1/devices", { token, platform: "ANDROID" });
+/** Who was notified since the last call, as "event>email". */
+async function notified() {
+  await notifier.idle();
+  const seen = pushes.flatMap((p) => p.tokens.map((t) => `${p.data.event}>${t.replace("device-of-", "")}`));
+  pushes.length = 0;
+  return seen.sort();
+}
+
+test("each step notifies the right people, without private details", async () => {
+  const s = await shop();
+  const r = await rider();
+  const who = await customer();
+  for (const x of [s.owner, r.mail, who]) await register(x);
+
+  const key = randomUUID();
+  const placed = (await place(who, s, {}, key)).data;
+  await place(who, s, {}, key); // a retry must not alert the shop twice
+  await notifier.idle();
+  const sent = JSON.stringify(pushes);
+  assert.ok(!sent.includes(placed.deliveryOtp) || String(placed.orderNo).includes(placed.deliveryOtp));
+  assert.ok(!sent.includes("Hospital"));
+  assert.equal(pushes[0]!.ttlSeconds, 600);
+  assert.deepEqual(await notified(), [`PLACED>${s.owner}`]);
+
+  await setStatus(s, placed.id, "ACCEPTED");
+  assert.deepEqual(await notified(), [`ACCEPTED>${who}`, `ASSIGNED>${r.mail}`].sort());
+  await setStatus(s, placed.id, "PREPARING");
+  assert.deepEqual(await notified(), []);
+  await setStatus(s, placed.id, "READY");
+  assert.deepEqual(await notified(), [`READY>${r.mail}`]);
+  await good(r.mail, "POST", `/v1/rider/orders/${placed.id}/pickup`);
+  assert.deepEqual(await notified(), [`OUT_FOR_DELIVERY>${who}`]);
+  await good(r.mail, "POST", `/v1/rider/orders/${placed.id}/deliver`, { otp: placed.deliveryOtp });
+  assert.deepEqual(await notified(), [`DELIVERED>${who}`]);
+
+  const second = await accepted(who, s);
+  await notified();
+  await good(who, "POST", `/v1/orders/${second.id}/cancel`, { reason: "" });
+  assert.deepEqual(await notified(), [`CANCELLED>${r.mail}`, `CANCELLED>${s.owner}`].sort());
+});
+
+test("a device follows the last sign-in, and dead or removed devices are forgotten", async () => {
+  const s = await shop();
+  const [first, who] = [await customer(), await customer()];
+  const shared = deviceOf("shared-phone-in-the-family");
+  await register(first, shared);
+  await register(who, shared);
+  await register(who);
+  await good(first, "POST", "/v1/devices/remove", { token: shared }); // no longer theirs to remove
+  deadTokens = [shared];
+  await accepted(who, s);
+  await notifier.idle();
+  assert.deepEqual(pushes.find((p) => p.data.event === "ACCEPTED")!.tokens.sort(), [deviceOf(who), shared].sort());
+  assert.deepEqual((await prisma.deviceToken.findMany({ where: { user: { email: who } } })).map((d) => d.token), [
+    deviceOf(who),
+  ]);
+  await good(who, "POST", "/v1/devices/remove", { token: deviceOf(who) });
+  await notified();
+  await accepted(who, s);
+  assert.deepEqual(await notified(), []);
+  assert.equal((await call(who, "POST", "/v1/devices", { token: "x", platform: "ANDROID" })).code, "INVALID_INPUT");
+});
+
+test("a push failure never breaks an order", async () => {
+  const errors: unknown[] = [];
+  const broken = makeNotifier(prisma, async () => { throw new Error("FCM down"); }, (e) => errors.push(e));
+  const s = await shop();
+  await register(s.owner);
+  const who = await customer();
+  broken.order((await place(who, s)).data.id, "PLACED", null);
+  await broken.idle();
+  assert.equal(errors.length, 1);
 });
 
 // ---- Admin ----

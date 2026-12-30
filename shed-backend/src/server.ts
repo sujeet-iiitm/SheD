@@ -1,28 +1,29 @@
+import type { FastifyInstance } from "fastify"; // Vercel finds the entry point by its fastify import
 import { Redis } from "ioredis";
-import { buildApp } from "./app.js";
 import { verifyFirebaseToken } from "./auth/firebase.js";
 import { sendSms } from "./auth/sms.js";
+import { sweepOnRequests, sweepOnTimer } from "./background.js";
 import { env } from "./config/env.js";
 import { prisma } from "./db/prisma.js";
-import { assignWaitingOrders } from "./domain/dispatch.js";
-import { expirePendingOrders } from "./domain/orders.js";
-
-const SWEEP_MS = 30_000;
+import { buildApp } from "./http/app.js";
+import { makeSendPush } from "./push/fcm.js";
+import { makeNotifier } from "./push/notifier.js";
 
 const redis = new Redis(env.REDIS_URL);
-const app = await buildApp({ prisma, redis, verifyToken: verifyFirebaseToken, sendSms });
+const notifier = makeNotifier(prisma, makeSendPush());
+const app: FastifyInstance = await buildApp({ prisma, redis, verifyToken: verifyFirebaseToken, sendSms, notifier });
+redis.on("error", (err) => app.log.error(err));
 
-const sweep = setInterval(() => {
-  const logError = (err: unknown) => app.log.error(err);
-  // Orders accepted while every rider was offline get one as soon as possible.
-  assignWaitingOrders(prisma).catch(logError);
-  expirePendingOrders(prisma).catch(logError);
-}, SWEEP_MS);
+const deps = { app, prisma, redis, notifier };
+let stopSweep = () => {};
+if (process.env.VERCEL) sweepOnRequests(deps);
+else stopSweep = sweepOnTimer(deps);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
-    clearInterval(sweep);
+    stopSweep();
     await app.close();
+    await notifier.idle();
     await prisma.$disconnect();
     redis.disconnect();
     process.exit(0);

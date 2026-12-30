@@ -9,14 +9,23 @@ Keep all secrets strictly in `shed-backend/.env` (never commit `.env`, never put
 Build/run with compile-time flags:
 
 ```bash
-# Against the backend on this computer
+# Against the live backend (https://shed-backend.vercel.app)
 flutter run -d web-server --web-port 5000 \
   --dart-define-from-file=firebase.json \
   --dart-define=DEMO_MODE=false
 
-# Production: also add
-#   --dart-define=API_BASE_URL=https://api.your-domain.in
+# Against the backend on this computer: also add
+#   --dart-define=API_BASE_URL=http://localhost:4000
 ```
+
+Android APK for a phone (made at `build/app/outputs/flutter-apk/app-release.apk`):
+
+```bash
+flutter build apk --release --target-platform android-arm64 \
+  --dart-define-from-file=firebase.json --dart-define=DEMO_MODE=false
+```
+
+It is signed with this computer's debug key, which is fine for testing but not for the Play Store.
 
 Default (`DEMO_MODE=true`) uses `DemoRepository`. Setting `DEMO_MODE=false` activates `ApiRepository` (powered by `Dio` in `lib/data/api_client.dart`).
 
@@ -52,7 +61,7 @@ flutter run -d web-server --web-port 5000 --dart-define-from-file=firebase.json
 
 These values are public identifiers, not secrets. Without the file, the Google button signs in the demo customer.
 
-On a real Android phone, `localhost` is the phone itself. With USB debugging, run `adb reverse tcp:4000 tcp:4000`.
+With a local backend on a real Android phone, `localhost` is the phone itself. With USB debugging, run `adb reverse tcp:4000 tcp:4000`.
 
 ### Backend
 
@@ -62,12 +71,25 @@ Set the project ID in `shed-backend/.env`, then run `npm run dev`:
 FIREBASE_PROJECT_ID=your-project-id
 ```
 
-Sign-in needs no service account key. (`FIREBASE_SERVICE_ACCOUNT_PATH` is for push notifications later.)
-In production, also set `CORS_ORIGINS=https://your-web-domain`.
+Sign-in needs no service account key. (Push notifications do, see below.)
+In production, also set `CORS_ORIGINS=https://your-web-domain`. All Vercel settings are listed in `shed-backend/README.md`.
 
 ### While `DEMO_MODE=true`
 
 Google sign-in and roles are real, but shops and orders are still sample data. Vendor and rider accounts signed in with Google have no matching sample shop, so use the demo buttons to view those dashboards.
+
+---
+
+## 2b. Push Notifications (Firebase Cloud Messaging)
+
+1. **Server key (secret):** Firebase Console → **Project settings → Service accounts → Generate new private key**. Save the file as `shed-backend/serviceAccount.json` (ignored by git) and set in `shed-backend/.env`:
+   ```env
+   FIREBASE_SERVICE_ACCOUNT_PATH=./serviceAccount.json
+   ```
+   Restart the backend. While this is empty, notifications are only printed in the backend terminal.
+2. **Browser key (public):** **Project settings → Cloud Messaging → Web Push certificates → Generate key pair**. Put the key in `firebase.json` as `FIREBASE_WEB_VAPID_KEY`, then restart `flutter run`. Android does not need it.
+
+Vendors, riders and the admin are asked for permission after sign-in, customers after placing an order.
 
 ---
 

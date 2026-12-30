@@ -4,30 +4,32 @@ import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { type FastifyError } from "fastify";
 import type { Redis } from "ioredis";
-import type { VerifyToken } from "./auth/firebase.js";
-import { publicUser, resolveUser } from "./auth/session.js";
-import type { SendSms } from "./auth/sms.js";
-import { env } from "./config/env.js";
-import type { PrismaClient } from "./generated/prisma/client.js";
-import { ApiError } from "./http/errors.js";
-import { bearerToken, makeGuard } from "./http/guard.js";
-import { accountRoutes } from "./routes/account.js";
-import { adminRoutes } from "./routes/admin.js";
-import { customerRoutes } from "./routes/customer.js";
-import { riderRoutes } from "./routes/rider.js";
-import { vendorRoutes } from "./routes/vendor.js";
+import type { VerifyToken } from "../auth/firebase.js";
+import { publicUser, resolveUser } from "../auth/session.js";
+import type { SendSms } from "../auth/sms.js";
+import { env } from "../config/env.js";
+import type { PrismaClient } from "../generated/prisma/client.js";
+import { ApiError } from "./errors.js";
+import { bearerToken, makeGuard } from "./guard.js";
+import type { Notifier } from "../push/notifier.js";
+import { accountRoutes } from "../routes/account.js";
+import { adminRoutes } from "../routes/admin.js";
+import { customerRoutes } from "../routes/customer.js";
+import { riderRoutes } from "../routes/rider.js";
+import { vendorRoutes } from "../routes/vendor.js";
 
 type Deps = {
   prisma: PrismaClient;
   redis: Redis;
   verifyToken: VerifyToken;
   sendSms: SendSms;
+  notifier: Notifier;
   logger?: boolean;
 };
 
 const LOCALHOST = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-export async function buildApp({ prisma, redis, verifyToken, sendSms, logger = true }: Deps) {
+export async function buildApp({ prisma, redis, verifyToken, sendSms, notifier, logger = true }: Deps) {
   const app = Fastify({ logger, trustProxy: env.TRUST_PROXY });
 
   await app.register(helmet);
@@ -87,7 +89,7 @@ export async function buildApp({ prisma, redis, verifyToken, sendSms, logger = t
     },
   );
 
-  const deps = { app, prisma, redis, sendSms, guard: makeGuard(prisma, verifyToken) };
+  const deps = { app, prisma, redis, sendSms, notifier, guard: makeGuard(prisma, verifyToken) };
   accountRoutes(deps);
   customerRoutes(deps);
   vendorRoutes(deps);

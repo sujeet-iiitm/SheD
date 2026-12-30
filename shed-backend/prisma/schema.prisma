@@ -339,7 +339,7 @@ model RiderCashDeposit {
 }
 
 model DeviceToken {
-  token     String   @id
+  token     String   @id // Firebase Installation ID (FID)
   userId    String
   platform  String
   updatedAt DateTime @updatedAt

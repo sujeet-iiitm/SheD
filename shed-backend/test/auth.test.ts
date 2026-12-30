@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { Redis } from "ioredis";
-import { buildApp } from "../src/app.js";
+import { buildApp } from "../src/http/app.js";
 import { type Identity, verifyFirebaseToken } from "../src/auth/firebase.js";
 import { env } from "../src/config/env.js";
 import { prisma } from "../src/db/prisma.js";
+import { makeNotifier } from "../src/push/notifier.js";
 
 const run = randomUUID();
 const mail = (name: string) => `${name}-${run}@auth-test.invalid`;
@@ -28,7 +29,14 @@ const session = (token?: string) =>
   });
 
 before(async () => {
-  app = await buildApp({ prisma, redis, logger: false, sendSms: async () => {}, verifyToken: async (t) => identities[t]! });
+  app = await buildApp({
+    prisma,
+    redis,
+    logger: false,
+    sendSms: async () => {},
+    notifier: makeNotifier(prisma, async () => []),
+    verifyToken: async (t) => identities[t]!,
+  });
 });
 after(async () => {
   await prisma.user.deleteMany({ where: { email: { endsWith: `-${run}@auth-test.invalid` } } });

@@ -1,6 +1,15 @@
 import "dotenv/config";
 import { z } from "zod";
 
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const base = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -8,9 +17,25 @@ const base = z.object({
   REDIS_URL: z.string().min(1),
   SMS_PROVIDER: z.enum(["console", "gateway"]).default("console"),
   SMS_GATEWAY_URL: z.string().trim().default(""),
-  SMS_GATEWAY_TOKEN: z.string().trim().default(""),
+  SMS_GATEWAY_USERNAME: z.string().trim().default(""),
+  SMS_GATEWAY_PASSWORD: z.string().trim().default(""),
+  SMS_GATEWAY_SIM: z // SIM slot 1, 2 or 3; empty = the phone's own setting
+    .enum(["", "1", "2", "3"])
+    .default("")
+    .transform((v) => (v ? Number(v) : undefined)),
   OTP_SECRET: z.string().min(32),
   FIREBASE_PROJECT_ID: z.string().trim().default(""), // empty = Google sign-in off
+  // Push notifications: the key as a file, or its content where files cannot be uploaded (Vercel). Both empty = off.
+  FIREBASE_SERVICE_ACCOUNT_PATH: z.string().trim().default(""),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z
+    .string()
+    .trim()
+    .default("")
+    .refine((v) => !v || isJson(v), { message: "FIREBASE_SERVICE_ACCOUNT_JSON must be the whole key file" }),
+  ALLOW_CONSOLE_OTP: z // testing only: lets production print OTPs in its log
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   TRUST_PROXY: z // true only when a reverse proxy sits in front, so rate limits see the real client IP
     .enum(["true", "false"])
     .default("false")
@@ -22,11 +47,18 @@ const base = z.object({
 });
 
 const schema = base
-  .refine((e) => e.SMS_PROVIDER !== "gateway" || /^https?:\/\//.test(e.SMS_GATEWAY_URL), {
-    message: "SMS_PROVIDER=gateway needs SMS_GATEWAY_URL",
-  })
-  .refine((e) => e.NODE_ENV !== "production" || e.SMS_PROVIDER !== "console", {
-    message: "SMS_PROVIDER=console prints OTPs in the log, so it is not allowed in production",
+  .refine(
+    (e) =>
+      e.SMS_PROVIDER !== "gateway" ||
+      (/^https?:\/\//.test(e.SMS_GATEWAY_URL) && e.SMS_GATEWAY_USERNAME && e.SMS_GATEWAY_PASSWORD),
+    { message: "SMS_PROVIDER=gateway needs SMS_GATEWAY_URL, SMS_GATEWAY_USERNAME and SMS_GATEWAY_PASSWORD" },
+  )
+  .refine(
+    (e) => e.NODE_ENV !== "production" || e.SMS_PROVIDER !== "gateway" || e.SMS_GATEWAY_URL.startsWith("https://"),
+    { message: "In production SMS_GATEWAY_URL must be https, or OTPs travel unencrypted" },
+  )
+  .refine((e) => e.NODE_ENV !== "production" || e.SMS_PROVIDER !== "console" || e.ALLOW_CONSOLE_OTP, {
+    message: "SMS_PROVIDER=console prints OTPs in the log, so production needs SMS_PROVIDER=gateway (or ALLOW_CONSOLE_OTP=true while testing)",
   });
 
 export const env = schema.parse(process.env);

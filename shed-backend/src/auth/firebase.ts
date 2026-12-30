@@ -27,7 +27,7 @@ export const verifyFirebaseToken: VerifyToken = async (idToken) => {
   if (!env.FIREBASE_PROJECT_ID) {
     throw new ApiError(503, "AUTH_NOT_CONFIGURED", "Google sign-in is not set up on the server yet.");
   }
-  const app = getApps()[0] ?? initializeApp({ projectId: env.FIREBASE_PROJECT_ID });
+  const app = getApps().find((a) => a.name === "[DEFAULT]") ?? initializeApp({ projectId: env.FIREBASE_PROJECT_ID });
   try {
     const token = await getAuth(app).verifyIdToken(idToken);
     return {

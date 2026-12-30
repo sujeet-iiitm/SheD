@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api_mappers.dart';
 import '../../data/auth_service.dart';
 import '../../data/models.dart';
+import '../../data/push_service.dart';
 import '../../data/repository.dart';
 
 /// Holds the signed-in user profile and role.
@@ -58,7 +61,10 @@ class Session extends Notifier<AppUser?> {
   Future<void> _loadProfile() async {
     try {
       final data = await ref.read(apiClientProvider).post('/v1/auth/session');
-      state = ApiMappers.userFromJson(data as Map<String, dynamic>);
+      final user = ApiMappers.userFromJson(data as Map<String, dynamic>);
+      state = user;
+      // Staff need alerts to work, so ask at once. Customers are asked after their first order.
+      unawaited(ref.read(pushServiceProvider).register(ask: user.role != Role.user));
     } on RepositoryException catch (e) {
       // Keep the Google session when only the network is down, so the next launch can restore it.
       if (e.code != 'NETWORK' && e.code != 'TIMEOUT') await ref.read(authServiceProvider).signOut();
@@ -89,6 +95,7 @@ class Session extends Notifier<AppUser?> {
   Future<void> signOut() async {
     state = null;
     try {
+      await ref.read(pushServiceProvider).unregister();
       await ref.read(authServiceProvider).signOut();
     } catch (e) {
       debugPrint('Sign-out error: $e');

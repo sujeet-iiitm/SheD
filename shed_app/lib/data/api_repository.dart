@@ -6,8 +6,7 @@ import 'repository.dart';
 /// Production `ShedRepository` backed by the Fastify REST API.
 ///
 /// Activated when building with `--dart-define=DEMO_MODE=false`.
-/// NOTE: Align route paths below against `docs/SheD_Phase1_Spec.md` once the
-/// backend routes are added to `shed-backend/`.
+/// The matching routes are in `shed-backend/src/routes/`.
 class ApiRepository implements ShedRepository {
   ApiRepository(this._client);
 
@@ -343,12 +342,10 @@ class ApiRepository implements ShedRepository {
   Future<AdminOverviewMetrics> adminOverview({
     required Role callerRole,
     AdminDateRange range = AdminDateRange.allTime,
-  }) async {
-    throw const RepositoryException(
-      'Wire /v1/admin/overview once the backend spec endpoint is deployed.',
-      code: 'NOT_WIRED',
-    );
-  }
+  }) async =>
+      ApiMappers.overviewFromJson(
+        _map(await _client.get('/v1/admin/overview', queryParameters: {'range': range.name})),
+      );
 
   @override
   Future<List<Order>> adminOrders({
@@ -410,6 +407,8 @@ class ApiRepository implements ShedRepository {
     required String ownerEmail,
     required String contactPhone,
     required String address,
+    double? lat,
+    double? lng,
     required int prepTimeMins,
     required int commissionBps,
     String? fssaiNo,
@@ -422,6 +421,8 @@ class ApiRepository implements ShedRepository {
           'ownerEmail': ownerEmail,
           'contactPhone': contactPhone,
           'address': address,
+          'lat': ?lat,
+          'lng': ?lng,
           'prepTimeMins': prepTimeMins,
           'commissionBps': commissionBps,
           if (fssaiNo != null && fssaiNo.isNotEmpty) 'fssaiNo': fssaiNo,
@@ -445,18 +446,17 @@ class ApiRepository implements ShedRepository {
       );
 
   @override
-  Future<List<AdminRiderSnapshot>> adminRiders({required Role callerRole}) async {
-    throw const RepositoryException(
-      'Wire /v1/admin/riders once the backend spec endpoint is deployed.',
-      code: 'NOT_WIRED',
-    );
-  }
+  Future<List<AdminRiderSnapshot>> adminRiders({required Role callerRole}) async =>
+      _listOfMaps(await _client.get('/v1/admin/riders'))
+          .map(ApiMappers.riderSnapshotFromJson)
+          .toList();
 
   @override
   Future<Rider> adminCreateRider({
     required Role callerRole,
     required String actorId,
     required String name,
+    required String email,
     required String contactPhone,
     required String vehicleNumber,
     required String dlNumber,
@@ -465,6 +465,7 @@ class ApiRepository implements ShedRepository {
       ApiMappers.riderFromJson(
         _map(await _client.post('/v1/admin/riders', data: {
           'name': name,
+          'email': email,
           'contactPhone': contactPhone,
           'vehicleNumber': vehicleNumber,
           'dlNumber': dlNumber,
@@ -503,8 +504,8 @@ class ApiRepository implements ShedRepository {
           'vendorId': vendorId,
           'amountPaise': amountPaise,
           'reference': reference,
-          'periodFrom': periodFrom.toIso8601String(),
-          'periodTo': periodTo.toIso8601String(),
+          'periodFrom': periodFrom.toUtc().toIso8601String(),
+          'periodTo': periodTo.toUtc().toIso8601String(),
         })),
       );
 

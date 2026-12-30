@@ -63,6 +63,9 @@ void main() {
     );
 
     expect(duplicate.id, first.id);
+    // Placing an order must not reset the sample data or list any order twice.
+    final ids = (await repo.orders()).map((o) => o.id).toList();
+    expect(ids.toSet().length, ids.length);
     expect(first.paymentStatus, PaymentStatus.paid);
     expect(first.deliveryOtp.length, 4);
 

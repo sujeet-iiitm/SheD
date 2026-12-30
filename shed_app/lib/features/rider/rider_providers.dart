@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/auto_refresh.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../auth/session.dart';
@@ -13,6 +14,7 @@ final ownedRiderProvider = FutureProvider<Rider>((ref) async {
 });
 
 final riderOrdersProvider = FutureProvider<List<Order>>((ref) async {
+  autoRefresh(ref);
   final user = ref.watch(sessionProvider);
   final rider = await ref.watch(ownedRiderProvider.future);
   return ref.watch(repositoryProvider).riderOrders(rider.id, userId: user!.id);

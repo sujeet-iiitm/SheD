@@ -43,6 +43,7 @@ class _RiderDashboardScreenState extends ConsumerState<RiderDashboardScreen> {
                 color: !rider.isVerified
                     ? const Color(0xFFE67700)
                     : (rider.isAvailable ? ShedTheme.vegGreen : ShedTheme.mutedText),
+                backgroundColor: Colors.white,
               ),
             ),
           IconButton(
@@ -235,14 +236,16 @@ class _RiderActiveTabState extends ConsumerState<_RiderActiveTab> {
                   ),
                   subtitle: Text(
                     rider.isAvailable
-                        ? 'Eligible for longest-wait + nearest dispatch.'
+                        ? 'New orders go to riders who have not had one recently.'
                         : 'Turn on to receive new deliveries.',
                   ),
                   value: rider.isAvailable,
                   onChanged: rider.isVerified ? _toggleAvailable : null,
                 ),
-                const Divider(),
-                Padding(
+                // Demo only: the button does not read the real GPS yet, and dispatch does not need it.
+                if (AppConfig.demoMode) const Divider(),
+                if (AppConfig.demoMode)
+                  Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   child: Row(
                     children: [
@@ -252,7 +255,7 @@ class _RiderActiveTabState extends ConsumerState<_RiderActiveTab> {
                         child: Text(
                           rider.locationAt == null
                               ? 'Location not sent yet'
-                              : 'Location active (used for dispatch ranking)',
+                              : 'Location active',
                           style: const TextStyle(fontSize: 12.5, color: ShedTheme.mutedText),
                         ),
                       ),
@@ -287,7 +290,7 @@ class _RiderActiveTabState extends ConsumerState<_RiderActiveTab> {
                   child: EmptyStateView(
                     icon: Icons.two_wheeler_outlined,
                     title: 'No active deliveries',
-                    subtitle: 'Stay online to receive the next order near you.',
+                    subtitle: 'Stay online to receive the next order.',
                   ),
                 );
               }
@@ -502,6 +505,8 @@ class _ActiveDeliveryCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text('Drop: ${order.landmark}'),
+                      if (order.customerPhone.isNotEmpty)
+                        SelectableText('Customer: +91 ${order.customerPhone}'),
                       if (order.note != null)
                         Text(
                           'Note: ${order.note}',

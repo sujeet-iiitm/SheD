@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc --noEmit",
+    "test": "tsx test/prepare.ts && node --import tsx --import ./test/env.ts --test test/*.test.ts",
     "build": "prisma generate && tsc",
     "start": "node dist/server.js",
     "db:migrate": "prisma migrate dev && prisma generate",

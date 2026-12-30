@@ -78,6 +78,7 @@ model Vendor {
   ownerId       String
   type          VendorType
   name          String
+  tagline       String?
   contactPhone  String
   address       String
   lat           Float

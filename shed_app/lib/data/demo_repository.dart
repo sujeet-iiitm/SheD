@@ -1085,154 +1085,7 @@ class DemoRepository implements ShedRepository {
       ],
     );
 
-    _platformSettings = const PlatformSettings(
-      centerLat: AppConfig.defaultCenterLat,
-      centerLng: AppConfig.defaultCenterLng,
-      radiusKm: AppConfig.defaultRadiusKm,
-      roadFactor: AppConfig.defaultRoadFactor,
-      codBasePaise: 500,
-      codBaseKm: 2.0,
-      codPerKmPaise: 125,
-      codMaxPaise: 200000,
-      feeTiers: [
-        FeeTier(upToKm: 2, feePaise: 1500),
-        FeeTier(upToKm: 4, feePaise: 2500),
-        FeeTier(upToKm: 6, feePaise: 3500),
-      ],
-    );
-
-    _payouts = [
-      VendorPayout(
-        id: 'pay-1',
-        vendorId: 'f1',
-        vendorName: 'Sherghati Spice Dhaba',
-        amountPaise: 10000,
-        periodFrom: now.subtract(const Duration(days: 7)),
-        periodTo: now.subtract(const Duration(days: 1)),
-        reference: 'UPI-TXN-20261228-001',
-        createdAt: now.subtract(const Duration(days: 1)),
-      ),
-    ];
-
-    _auditLogs = [
-      AdminAuditEntry(
-        id: 'aud-1',
-        actorId: 'demo-admin',
-        action: 'VERIFY_RIDER',
-        entity: 'Rider',
-        entityId: 'r1',
-        summary: 'Verified rider Demo Rider (Aadhaar XXXX-4321)',
-        createdAt: now.subtract(const Duration(days: 30)),
-      ),
-      AdminAuditEntry(
-        id: 'aud-2',
-        actorId: 'demo-admin',
-        action: 'RECORD_PAYOUT',
-        entity: 'VendorPayout',
-        entityId: 'pay-1',
-        summary: 'Paid ₹100 to Sherghati Spice Dhaba',
-        createdAt: now.subtract(const Duration(days: 1)),
-      ),
-    ];
-
-    _orders = [
-      Order(
-        id: 'ord-1007',
-        orderNo: 1007,
-        customerId: 'demo-user-6',
-        customerPhone: '9876505555',
-        vendorId: 'f2',
-        vendorName: 'Gaya Sweets & Snacks',
-        idempotencyKey: 'seed-1007',
-        status: OrderStatus.cancelled,
-        paymentMethod: PaymentMethod.upi,
-        paymentStatus: PaymentStatus.refundPending,
-        dropLat: 24.5612,
-        dropLng: 84.7990,
-        landmark: 'Near Main Bazaar mosque',
-        distanceKm: 1.5,
-        etaMinMins: 25,
-        etaMaxMins: 35,
-        deliveryOtp: '5512',
-        itemTotalPaise: 12000,
-        deliveryFeePaise: 1500,
-        codFeePaise: 0,
-        totalPaise: 13500,
-        cancelReason: 'Customer changed mind before prep',
-        createdAt: now.subtract(const Duration(hours: 1, minutes: 20)),
-        items: const [
-          OrderItemSnapshot(
-            variantId: 'v6',
-            nameSnapshot: 'Rasgulla',
-            variantSnapshot: '4 pcs',
-            priceSnapshot: 6000,
-            quantity: 2,
-          ),
-        ],
-        history: [
-          OrderStatusEntry(
-            status: OrderStatus.pending,
-            createdAt: now.subtract(const Duration(hours: 1, minutes: 20)),
-          ),
-          OrderStatusEntry(
-            status: OrderStatus.cancelled,
-            createdAt: now.subtract(const Duration(hours: 1, minutes: 17)),
-            note: 'Customer changed mind before prep',
-          ),
-        ],
-      ),
-      Order(
-        id: 'ord-1006',
-        orderNo: 1006,
-        customerId: 'demo-user-7',
-        customerPhone: '9876506666',
-        vendorId: 'f2',
-        vendorName: 'Gaya Sweets & Snacks',
-        riderId: 'r1',
-        riderName: 'Demo Rider',
-        idempotencyKey: 'seed-1006',
-        status: OrderStatus.delivered,
-        paymentMethod: PaymentMethod.upi,
-        paymentStatus: PaymentStatus.paid,
-        dropLat: 24.5632,
-        dropLng: 84.7931,
-        landmark: 'Near G.T. Road Bus Stand',
-        distanceKm: 1.8,
-        etaMinMins: 25,
-        etaMaxMins: 35,
-        deliveryOtp: '8301',
-        itemTotalPaise: 31000,
-        deliveryFeePaise: 1500,
-        codFeePaise: 0,
-        totalPaise: 32500,
-        createdAt: now.subtract(const Duration(hours: 5)),
-        items: const [
-          OrderItemSnapshot(
-            variantId: 'v6b',
-            nameSnapshot: 'Rasgulla',
-            variantSnapshot: '1 kg box',
-            priceSnapshot: 24000,
-            quantity: 1,
-          ),
-          OrderItemSnapshot(
-            variantId: 'v6d',
-            nameSnapshot: 'Hot Samosa',
-            variantSnapshot: '6 pcs',
-            priceSnapshot: 7000,
-            quantity: 1,
-          ),
-        ],
-        history: [
-          OrderStatusEntry(
-            status: OrderStatus.pending,
-            createdAt: now.subtract(const Duration(hours: 5)),
-          ),
-          OrderStatusEntry(
-            status: OrderStatus.delivered,
-            createdAt: now.subtract(const Duration(hours: 4, minutes: 25)),
-          ),
-        ],
-      ),order, ..._orders];
+    _orders = [order, ..._orders];
     return order;
   }
 
@@ -2189,6 +2042,8 @@ class DemoRepository implements ShedRepository {
     required String ownerEmail,
     required String contactPhone,
     required String address,
+    double? lat,
+    double? lng,
     required int prepTimeMins,
     required int commissionBps,
     String? fssaiNo,
@@ -2226,8 +2081,8 @@ class DemoRepository implements ShedRepository {
       name: name.trim(),
       tagline: tagline?.trim() ?? '',
       address: address.trim(),
-      lat: _platformSettings.centerLat,
-      lng: _platformSettings.centerLng,
+      lat: lat ?? _platformSettings.centerLat,
+      lng: lng ?? _platformSettings.centerLng,
       isOpen: false,
       isActive: true,
       prepTimeMins: prepTimeMins,
@@ -2324,6 +2179,7 @@ class DemoRepository implements ShedRepository {
     required Role callerRole,
     required String actorId,
     required String name,
+    required String email,
     required String contactPhone,
     required String vehicleNumber,
     required String dlNumber,
@@ -2332,6 +2188,9 @@ class DemoRepository implements ShedRepository {
     _requireAdmin(callerRole);
     if (name.trim().isEmpty) {
       throw const RepositoryException('Rider name is required.', code: 'INVALID_NAME');
+    }
+    if (!email.contains('@')) {
+      throw const RepositoryException('Enter a valid rider email.', code: 'INVALID_EMAIL');
     }
     final phoneErr = Validators.validatePhone(contactPhone);
     if (phoneErr != null) {

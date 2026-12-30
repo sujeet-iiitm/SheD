@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/money.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models.dart';
 import 'order_providers.dart';
@@ -12,9 +13,9 @@ Color orderStatusColor(OrderStatus status) => switch (status) {
       OrderStatus.delivered => ShedTheme.vegGreen,
       OrderStatus.cancelled || OrderStatus.rejected => ShedTheme.nonVegRed,
       OrderStatus.outForDelivery => const Color(0xFF1971C2),
-      OrderStatus.preparing || OrderStatus.ready => const Color(0xFFD9480F),
+      OrderStatus.preparing || OrderStatus.ready => ShedTheme.orange,
       OrderStatus.accepted => const Color(0xFF7048E8),
-      OrderStatus.pending => const Color(0xFFE67700),
+      OrderStatus.pending => const Color(0xFFB35900),
     };
 
 class OrdersScreen extends ConsumerWidget {
@@ -74,6 +75,11 @@ class OrdersScreen extends ConsumerWidget {
                         children: [
                           Row(
                             children: [
+                              TintedIcon(
+                                Icons.shopping_bag_outlined,
+                                color: orderStatusColor(order.status),
+                              ),
+                              const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
                                   order.vendorName,
@@ -89,7 +95,7 @@ class OrdersScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 8),
                           Text(
                             'Order #${order.orderNo} · ${order.paymentMethod == PaymentMethod.upi ? 'UPI' : 'COD'}',
                             style: const TextStyle(fontSize: 12.5, color: ShedTheme.mutedText),
@@ -138,30 +144,7 @@ class OrdersScreen extends ConsumerWidget {
           },
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 1,
-        onDestinationSelected: (idx) {
-          if (idx == 0) context.go('/');
-          if (idx == 2) context.go('/profile');
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Orders',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
-      ),
+      bottomNavigationBar: const CustomerNavBar(selectedIndex: 1),
     );
   }
 }

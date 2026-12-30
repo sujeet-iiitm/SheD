@@ -66,6 +66,9 @@ abstract final class ApiMappers {
     throw RepositoryException('Invalid number field: $field', code: 'PARSE_ERROR');
   }
 
+  /// The server sends UTC; screens show local time.
+  static DateTime _date(dynamic v) => DateTime.parse(v as String).toLocal();
+
   static AppUser userFromJson(Map<String, dynamic> json) => AppUser(
         id: json['id'] as String,
         role: roleFromJson(json['role'] as String? ?? 'USER'),
@@ -95,6 +98,7 @@ abstract final class ApiMappers {
       codBaseKm: _asDouble(json['codBaseKm'] ?? 2, field: 'codBaseKm'),
       codPerKmPaise: _asInt(json['codPerKmPaise'] ?? 125, field: 'codPerKmPaise'),
       codMaxPaise: _asInt(json['codMaxPaise'], field: 'codMaxPaise'),
+      upiEnabled: (json['upiEnabled'] as bool?) ?? false,
       feeTiers: tiersRaw
           .map((t) => FeeTier(
                 upToKm: _asDouble((t as Map<String, dynamic>)['upToKm'], field: 'upToKm'),
@@ -211,10 +215,13 @@ abstract final class ApiMappers {
       codFeePaise: _asInt(json['codFeePaise'] ?? 0, field: 'codFeePaise'),
       totalPaise: _asInt(json['totalPaise'], field: 'totalPaise'),
       cancelReason: json['cancelReason'] as String?,
+      commissionPaise: json['commissionPaise'] == null
+          ? null
+          : _asInt(json['commissionPaise'], field: 'commissionPaise'),
       cashCollectedAt: json['cashCollectedAt'] == null
           ? null
-          : DateTime.parse(json['cashCollectedAt'] as String),
-      createdAt: DateTime.parse(json['createdAt'] as String),
+          : _date(json['cashCollectedAt']),
+      createdAt: _date(json['createdAt']),
       items: (json['items'] as List<dynamic>? ?? const [])
           .map((i) {
             final m = i as Map<String, dynamic>;
@@ -232,7 +239,7 @@ abstract final class ApiMappers {
             final m = h as Map<String, dynamic>;
             return OrderStatusEntry(
               status: orderStatusFromJson(m['status'] as String),
-              createdAt: DateTime.parse(m['createdAt'] as String),
+              createdAt: _date(m['createdAt']),
               note: m['note'] as String?,
             );
           })
@@ -251,16 +258,16 @@ abstract final class ApiMappers {
         isVerified: (json['isVerified'] as bool?) ?? false,
         verifiedAt: json['verifiedAt'] == null
             ? null
-            : DateTime.parse(json['verifiedAt'] as String),
+            : _date(json['verifiedAt']),
         isAvailable: (json['isAvailable'] as bool?) ?? false,
         lastAssignedAt: json['lastAssignedAt'] == null
             ? null
-            : DateTime.parse(json['lastAssignedAt'] as String),
+            : _date(json['lastAssignedAt']),
         lastLat: json['lastLat'] == null ? null : _asDouble(json['lastLat'], field: 'lastLat'),
         lastLng: json['lastLng'] == null ? null : _asDouble(json['lastLng'], field: 'lastLng'),
         locationAt: json['locationAt'] == null
             ? null
-            : DateTime.parse(json['locationAt'] as String),
+            : _date(json['locationAt']),
       );
 
   static RiderCashDeposit depositFromJson(Map<String, dynamic> json) => RiderCashDeposit(
@@ -268,7 +275,7 @@ abstract final class ApiMappers {
         riderId: json['riderId'] as String,
         amountPaise: _asInt(json['amountPaise'], field: 'amountPaise'),
         note: json['note'] as String?,
-        createdAt: DateTime.parse(json['createdAt'] as String),
+        createdAt: _date(json['createdAt']),
       );
 
   static RiderCashSummary cashSummaryFromJson(Map<String, dynamic> json) => RiderCashSummary(
@@ -279,15 +286,69 @@ abstract final class ApiMappers {
             .toList(),
       );
 
+  static AdminRiderSnapshot riderSnapshotFromJson(Map<String, dynamic> json) => AdminRiderSnapshot(
+        rider: riderFromJson(json['rider'] as Map<String, dynamic>),
+        activeOrdersCount: _asInt(json['activeOrdersCount'], field: 'activeOrdersCount'),
+        deliveredOrdersCount: _asInt(json['deliveredOrdersCount'], field: 'deliveredOrdersCount'),
+        cashSummary: cashSummaryFromJson(json['cashSummary'] as Map<String, dynamic>),
+      );
+
+  static AdminOverviewMetrics overviewFromJson(Map<String, dynamic> json) {
+    int n(String field) => _asInt(json[field], field: field);
+    return AdminOverviewMetrics(
+      totalOrders: n('totalOrders'),
+      activeOrders: n('activeOrders'),
+      deliveredOrders: n('deliveredOrders'),
+      customerCancelledOrders: n('customerCancelledOrders'),
+      vendorRejectedOrders: n('vendorRejectedOrders'),
+      unassignedOrders: n('unassignedOrders'),
+      pendingRefundOrders: n('pendingRefundOrders'),
+      pendingRefundPaise: n('pendingRefundPaise'),
+      gmvPaise: n('gmvPaise'),
+      itemGmvPaise: n('itemGmvPaise'),
+      commissionProfitPaise: n('commissionProfitPaise'),
+      deliveryFeesPaise: n('deliveryFeesPaise'),
+      codFeesPaise: n('codFeesPaise'),
+      netPayableToVendorsPaise: n('netPayableToVendorsPaise'),
+      pendingVendorPayoutsPaise: n('pendingVendorPayoutsPaise'),
+      totalRiderCashInHandPaise: n('totalRiderCashInHandPaise'),
+      openVendors: n('openVendors'),
+      totalVendors: n('totalVendors'),
+      onlineVerifiedRiders: n('onlineVerifiedRiders'),
+      totalVerifiedRiders: n('totalVerifiedRiders'),
+      pendingVerificationRiders: n('pendingVerificationRiders'),
+      vendorBreakdown: (json['vendorBreakdown'] as List<dynamic>)
+          .map((v) => _vendorAnalyticsFromJson(v as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  static VendorAnalytics _vendorAnalyticsFromJson(Map<String, dynamic> json) {
+    int n(String field) => _asInt(json[field], field: field);
+    return VendorAnalytics(
+      vendor: vendorFromJson(json['vendor'] as Map<String, dynamic>),
+      totalOrders: n('totalOrders'),
+      deliveredOrders: n('deliveredOrders'),
+      cancelledOrders: n('cancelledOrders'),
+      rejectedOrders: n('rejectedOrders'),
+      itemGmvPaise: n('itemGmvPaise'),
+      commissionProfitPaise: n('commissionProfitPaise'),
+      deliveryFeesPaise: n('deliveryFeesPaise'),
+      codFeesPaise: n('codFeesPaise'),
+      netPayablePaise: n('netPayablePaise'),
+      paidOutPaise: n('paidOutPaise'),
+    );
+  }
+
   static VendorPayout payoutFromJson(Map<String, dynamic> json) => VendorPayout(
         id: json['id'] as String,
         vendorId: json['vendorId'] as String,
         vendorName: (json['vendorName'] as String?) ?? '',
         amountPaise: _asInt(json['amountPaise'], field: 'amountPaise'),
-        periodFrom: DateTime.parse(json['periodFrom'] as String),
-        periodTo: DateTime.parse(json['periodTo'] as String),
+        periodFrom: _date(json['periodFrom']),
+        periodTo: _date(json['periodTo']),
         reference: json['reference'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String),
+        createdAt: _date(json['createdAt']),
       );
 
   static AdminAuditEntry auditFromJson(Map<String, dynamic> json) => AdminAuditEntry(
@@ -297,7 +358,7 @@ abstract final class ApiMappers {
         entity: json['entity'] as String,
         entityId: json['entityId'] as String,
         summary: (json['summary'] as String?) ?? json['action'] as String,
-        createdAt: DateTime.parse(json['createdAt'] as String),
+        createdAt: _date(json['createdAt']),
       );
 }
 

@@ -34,6 +34,7 @@ class _VendorDashboardScreenState extends ConsumerState<VendorDashboardScreen> {
               child: StatusBadge(
                 label: shopAsync.value!.isOpen ? 'Open' : 'Closed',
                 color: shopAsync.value!.isOpen ? ShedTheme.vegGreen : ShedTheme.mutedText,
+                backgroundColor: Colors.white,
               ),
             ),
           IconButton(
@@ -785,10 +786,13 @@ class _VendorShopTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final orders = ref.watch(vendorOrdersProvider).value ?? const <Order>[];
     final pendingCount = orders.where((o) => o.status == OrderStatus.pending).length;
-    final deliveredGross = orders
-        .where((o) => o.status == OrderStatus.delivered)
-        .fold(0, (sum, o) => sum + o.itemTotalPaise);
-    final commissionPaise = (deliveredGross * shop.commissionBps / 10000).round();
+    final delivered = orders.where((o) => o.status == OrderStatus.delivered);
+    final deliveredGross = delivered.fold(0, (sum, o) => sum + o.itemTotalPaise);
+    final commissionPaise = delivered.fold(
+      0,
+      (sum, o) =>
+          sum + (o.commissionPaise ?? (o.itemTotalPaise * shop.commissionBps / 10000).round()),
+    );
     final netPayable = deliveredGross - commissionPaise;
     final user = ref.watch(sessionProvider);
 

@@ -1,0 +1,186 @@
+import { randomInt } from "node:crypto";
+import { z } from "zod";
+import { loadOrderView, moveOrder, orderInclude, orderView } from "../domain/orders.js";
+import { getSettings, priceCart, roadKm } from "../domain/pricing.js";
+import type { PlatformSetting, User, Vendor } from "../generated/prisma/client.js";
+import { ApiError } from "../http/errors.js";
+import { lat, lng, parse, reason, text } from "../http/validate.js";
+import { type IdParams, ok, type RouteDeps } from "./deps.js";
+import { productInclude, productView } from "./vendor.js";
+
+const near = z.object({ lat: z.coerce.number().pipe(lat).optional(), lng: z.coerce.number().pipe(lng).optional() });
+const vendorQuery = near.extend({
+  type: z.enum(["FOOD", "GROCERY"]).default("FOOD"),
+  q: z.string().trim().max(80).default(""),
+});
+
+const cart = z.object({
+  vendorId: z.string().min(1),
+  items: z
+    .array(z.object({ variantId: z.string(), quantity: z.number().int().min(1).max(20) }))
+    .min(1, "Your cart is empty.")
+    .max(50, "A cart can hold up to 50 different items.")
+    .refine((l) => new Set(l.map((i) => i.variantId)).size === l.length, "The same item is listed twice."),
+  paymentMethod: z.enum(["UPI", "COD"]),
+});
+const quoteBody = cart.extend({ dropLat: lat.optional(), dropLng: lng.optional() });
+const orderBody = cart.extend({
+  dropLat: lat,
+  dropLng: lng,
+  landmark: text("Landmark", 5, 120),
+  note: z.string().trim().max(160, "Note must be 160 characters or fewer").optional(),
+});
+
+/** Leaves out the owner and commission, which customers should not see. */
+const shopView = (v: Vendor, s: PlatformSetting, at: z.output<typeof near>) => ({
+  id: v.id,
+  type: v.type,
+  name: v.name,
+  tagline: v.tagline,
+  address: v.address,
+  lat: v.lat,
+  lng: v.lng,
+  isOpen: v.isOpen,
+  isActive: v.isActive,
+  prepTimeMins: v.prepTimeMins,
+  fssaiNo: v.fssaiNo,
+  distanceKm: roadKm(v, { lat: at.lat ?? s.centerLat, lng: at.lng ?? s.centerLng }, s),
+});
+
+export function customerRoutes({ app, prisma, guard }: RouteDeps) {
+  app.get("/v1/vendors", { preHandler: guard() }, async (req) => {
+    const query = parse(vendorQuery, req.query);
+    const has = { contains: query.q, mode: "insensitive" as const };
+    const [settings, vendors] = await Promise.all([
+      getSettings(prisma),
+      prisma.vendor.findMany({
+        where: {
+          isActive: true,
+          type: query.type,
+          ...(query.q && {
+            OR: [{ name: has }, { tagline: has }, { items: { some: { name: has, isDeleted: false } } }],
+          }),
+        },
+      }),
+    ]);
+    return ok(
+      vendors
+        .map((v) => shopView(v, settings, query))
+        .sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || a.distanceKm - b.distanceKm),
+    );
+  });
+
+  // Shop owners and the admin can also open a shop that is switched off.
+  const visibleTo = (id: string, user: User) =>
+    user.role === "ADMIN" ? { id } : { id, OR: [{ isActive: true }, { ownerId: user.id }] };
+
+  app.get<IdParams>("/v1/vendors/:id", { preHandler: guard() }, async (req) => {
+    const at = parse(near, req.query);
+    const vendor = await prisma.vendor.findFirst({ where: visibleTo(req.params.id, req.user) });
+    if (!vendor) throw new ApiError(404, "NOT_FOUND", "Shop not found.");
+    return ok(shopView(vendor, await getSettings(prisma), at));
+  });
+
+  app.get<IdParams>("/v1/vendors/:id/menu", { preHandler: guard() }, async (req) => {
+    const items = await prisma.menuItem.findMany({
+      where: { vendor: visibleTo(req.params.id, req.user), isDeleted: false },
+      include: productInclude,
+      orderBy: [{ category: { sortOrder: "asc" } }, { createdAt: "asc" }],
+    });
+    return ok(items.map(productView));
+  });
+
+  app.post("/v1/orders/quote", { preHandler: guard("USER") }, async (req) => {
+    const { vendor, amounts } = await priceCart(prisma, parse(quoteBody, req.body));
+    return ok({ vendorId: vendor.id, ...amounts });
+  });
+
+  app.post("/v1/orders", { preHandler: guard("USER") }, async (req) => {
+    const user = req.user;
+    const key = req.headers["idempotency-key"];
+    if (typeof key !== "string" || key.length < 8 || key.length > 100) {
+      throw new ApiError(400, "IDEMPOTENCY_KEY_REQUIRED", "Please update the app and try again.");
+    }
+    // A retry of the same checkout must return the first order, never make a second one.
+    const existing = () =>
+      prisma.order.findUnique({
+        where: { customerId_idempotencyKey: { customerId: user.id, idempotencyKey: key } },
+        include: orderInclude,
+      });
+    const earlier = await existing();
+    if (earlier) return ok(orderView(earlier, "USER"));
+
+    const body = parse(orderBody, req.body);
+    if (!user.phone) {
+      throw new ApiError(403, "PHONE_REQUIRED", "Please verify your mobile number before ordering.");
+    }
+    if (body.paymentMethod === "UPI") {
+      throw new ApiError(409, "UPI_UNAVAILABLE", "UPI is not available yet. Please choose Cash on Delivery.");
+    }
+    if (user.codBlocked) {
+      throw new ApiError(403, "COD_BLOCKED", "Cash on Delivery is not available for your account.");
+    }
+
+    const { vendor, lines, amounts } = await priceCart(prisma, body);
+    const commissionPaise = Math.round((amounts.itemTotalPaise * vendor.commissionBps) / 10_000);
+    try {
+      const order = await prisma.order.create({
+        data: {
+          ...amounts,
+          customerId: user.id,
+          vendorId: vendor.id,
+          idempotencyKey: key,
+          paymentMethod: body.paymentMethod,
+          customerPhone: user.phone,
+          dropLat: body.dropLat,
+          dropLng: body.dropLng,
+          landmark: body.landmark,
+          note: body.note || null,
+          deliveryOtp: String(randomInt(1000, 10_000)),
+          commissionBps: vendor.commissionBps,
+          commissionPaise,
+          netPayableVendorPaise: amounts.itemTotalPaise - commissionPaise,
+          items: { create: lines },
+          history: { create: { status: "PENDING", actorId: user.id, note: "Cash on delivery selected" } },
+        },
+        include: orderInclude,
+      });
+      return ok(orderView(order, "USER"));
+    } catch (err) {
+      const raced = (err as { code?: string }).code === "P2002" ? await existing() : null;
+      if (!raced) throw err;
+      return ok(orderView(raced, "USER"));
+    }
+  });
+
+  app.get("/v1/orders", { preHandler: guard("USER") }, async (req) => {
+    const orders = await prisma.order.findMany({
+      where: { customerId: req.user.id },
+      include: orderInclude,
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return ok(orders.map((o) => orderView(o, "USER")));
+  });
+
+  app.get<IdParams>("/v1/orders/:id", { preHandler: guard("USER") }, async (req) =>
+    ok(await loadOrderView(prisma, { id: req.params.id, customerId: req.user.id }, "USER")),
+  );
+
+  app.post<IdParams>("/v1/orders/:id/cancel", { preHandler: guard("USER") }, async (req) => {
+    const note = parse(reason, req.body).reason || "Cancelled by customer";
+    const scope = { id: req.params.id, customerId: req.user.id };
+    await prisma.$transaction((tx) =>
+      moveOrder(tx, {
+        scope,
+        from: ["PENDING", "ACCEPTED"],
+        to: "CANCELLED",
+        actorId: req.user.id,
+        note,
+        data: { cancelReason: note },
+        error: "This order can no longer be cancelled because the shop has started preparing it.",
+      }),
+    );
+    return ok(await loadOrderView(prisma, scope, "USER"));
+  });
+}

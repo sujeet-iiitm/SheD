@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/money.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
@@ -113,8 +114,9 @@ class OrderDetailScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(14),
             children: [
               Card(
+                color: orderStatusColor(order.status),
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(18),
                   child: Row(
                     children: [
                       Expanded(
@@ -123,14 +125,14 @@ class OrderDetailScreen extends ConsumerWidget {
                           children: [
                             Text(
                               order.vendorName,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
                             ),
                             const SizedBox(height: 4),
                             Text(
                               order.status.isActive
                                   ? 'ETA: ${order.etaMinMins}-${order.etaMaxMins} min · ${order.distanceKm.toStringAsFixed(1)} km'
                                   : 'Order ${order.status.label.toLowerCase()}',
-                              style: const TextStyle(fontSize: 13, color: ShedTheme.mutedText),
+                              style: const TextStyle(fontSize: 13, color: Colors.white),
                             ),
                           ],
                         ),
@@ -138,6 +140,7 @@ class OrderDetailScreen extends ConsumerWidget {
                       StatusBadge(
                         label: order.status.label,
                         color: orderStatusColor(order.status),
+                        backgroundColor: Colors.white,
                       ),
                     ],
                   ),
@@ -200,10 +203,7 @@ class OrderDetailScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Status timeline',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                      ),
+                      const CardHeading(Icons.timeline, 'Status timeline'),
                       const SizedBox(height: 10),
                       if (isClosedNegative) ...[
                         Row(
@@ -257,10 +257,7 @@ class OrderDetailScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Items',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                      ),
+                      const CardHeading(Icons.shopping_bag_outlined, 'Items'),
                       const SizedBox(height: 8),
                       for (final item in order.items)
                         Padding(
@@ -301,7 +298,7 @@ class OrderDetailScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.location_on_outlined),
+                  leading: const TintedIcon(Icons.location_on_outlined),
                   title: const Text('Delivery landmark', style: TextStyle(fontWeight: FontWeight.w700)),
                   subtitle: Text(
                     order.note == null ? order.landmark : '${order.landmark}\nNote: ${order.note}',

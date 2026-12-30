@@ -7,6 +7,7 @@ import '../../app/theme.dart';
 import '../../core/idempotency.dart';
 import '../../core/money.dart';
 import '../../core/validators.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../addresses/address_providers.dart';
@@ -23,6 +24,18 @@ class Payment extends Notifier<PaymentMethod> {
 }
 
 final paymentProvider = NotifierProvider<Payment, PaymentMethod>(Payment.new);
+
+/// True once the server says it can take UPI payments.
+final upiEnabledProvider = Provider<bool>(
+  (ref) => ref.watch(settingsProvider).value?.upiEnabled ?? AppConfig.demoMode,
+);
+
+/// The method actually used: the customer's choice, limited to what is available.
+final effectivePaymentProvider = Provider<PaymentMethod>((ref) {
+  if (!ref.watch(upiEnabledProvider)) return PaymentMethod.cod;
+  final codBlocked = ref.watch(sessionProvider)?.codBlocked ?? false;
+  return codBlocked ? PaymentMethod.upi : ref.watch(paymentProvider);
+});
 
 class DropPin {
   const DropPin(this.lat, this.lng);
@@ -41,7 +54,7 @@ class DropPin {
 
 final checkoutQuoteProvider = FutureProvider.autoDispose.family<Quote?, DropPin>((ref, pin) async {
   final cart = ref.watch(cartProvider);
-  final method = ref.watch(paymentProvider);
+  final method = ref.watch(effectivePaymentProvider);
   if (cart.vendorId == null || cart.lines.isEmpty) return null;
   return ref.watch(repositoryProvider).quote(
         cart.vendorId!,
@@ -104,7 +117,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final cart = ref.read(cartProvider);
     if (cart.vendorId == null || cart.lines.isEmpty) return;
 
-    final method = ref.read(paymentProvider);
+    final method = ref.read(effectivePaymentProvider);
     setState(() {
       _submitting = true;
       _submitError = null;
@@ -140,7 +153,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(sessionProvider);
     final cart = ref.watch(cartProvider);
-    final method = ref.watch(paymentProvider);
+    final upiEnabled = ref.watch(upiEnabledProvider);
+    final effectiveMethod = ref.watch(effectivePaymentProvider);
     final settingsAsync = ref.watch(settingsProvider);
     final addressesAsync = ref.watch(addressesProvider);
     final activeAddress = ref.watch(activeAddressProvider);
@@ -158,9 +172,6 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     final quoteAsync = ref.watch(checkoutQuoteProvider(DropPin(_dropLat, _dropLng)));
     final quote = quoteAsync.value;
     final codBlocked = user?.codBlocked ?? false;
-    final effectiveMethod = codBlocked && method == PaymentMethod.cod
-        ? PaymentMethod.upi
-        : method;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Checkout')),
@@ -204,10 +215,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                           Row(
                             children: [
                               const Expanded(
-                                child: Text(
-                                  'Delivery location',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                                ),
+                                child: CardHeading(Icons.location_on_outlined, 'Delivery location'),
                               ),
                               TextButton.icon(
                                 onPressed: () => setState(() => _showMap = !_showMap),
@@ -222,7 +230,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                             data: (list) => list.isEmpty
                                 ? const SizedBox.shrink()
                                 : Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
+                                    padding: const EdgeInsets.only(top: 10, bottom: 14),
                                     child: Wrap(
                                       spacing: 8,
                                       runSpacing: 6,
@@ -295,19 +303,17 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Payment method',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                          ),
+                          const CardHeading(Icons.account_balance_wallet_outlined, 'Payment method'),
                           const SizedBox(height: 10),
                           SizedBox(
                             width: double.infinity,
                             child: SegmentedButton<PaymentMethod>(
                               segments: [
-                                const ButtonSegment(
+                                ButtonSegment(
                                   value: PaymentMethod.upi,
-                                  icon: Icon(Icons.qr_code_2, size: 18),
-                                  label: Text('UPI · PhonePe'),
+                                  enabled: upiEnabled,
+                                  icon: const Icon(Icons.qr_code_2, size: 18),
+                                  label: Text(upiEnabled ? 'UPI · PhonePe' : 'UPI · soon'),
                                 ),
                                 ButtonSegment(
                                   value: PaymentMethod.cod,
@@ -339,10 +345,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'Bill summary',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                          ),
+                          const CardHeading(Icons.receipt_outlined, 'Bill summary'),
                           const SizedBox(height: 10),
                           if (quoteAsync.isLoading) const LinearProgressIndicator(),
                           if (quoteAsync.hasError)

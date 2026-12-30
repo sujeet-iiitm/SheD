@@ -123,6 +123,7 @@ class PlatformSettings {
     required this.codPerKmPaise,
     required this.codMaxPaise,
     required this.feeTiers,
+    this.upiEnabled = true,
   });
 
   final double centerLat;
@@ -134,6 +135,9 @@ class PlatformSettings {
   final int codPerKmPaise;
   final int codMaxPaise;
   final List<FeeTier> feeTiers;
+
+  /// False until the server can take UPI payments; checkout then offers COD only.
+  final bool upiEnabled;
 }
 
 class Vendor {
@@ -300,6 +304,7 @@ class Order {
     this.note,
     this.cancelReason,
     this.cashCollectedAt,
+    this.commissionPaise,
   });
 
   final String id;
@@ -328,6 +333,9 @@ class Order {
   final int totalPaise;
   final String? cancelReason;
   final DateTime? cashCollectedAt;
+
+  /// Fixed when the order was placed. Only sent to the shop and the admin.
+  final int? commissionPaise;
   final DateTime createdAt;
   final List<OrderItemSnapshot> items;
   final List<OrderStatusEntry> history;

@@ -1,5 +1,7 @@
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shed_app/data/demo_repository.dart';
 import 'package:shed_app/data/models.dart';
 import 'package:shed_app/features/auth/session.dart';
@@ -26,6 +28,7 @@ void main() {
         callerRole: Role.admin,
         actorId: 'demo-admin',
         name: 'Test Rider',
+        email: 'rider@test.invalid',
         contactPhone: '9876543211',
         vehicleNumber: 'BR02XY9999',
         dlNumber: 'BR02-2024-0001',
@@ -150,5 +153,35 @@ void main() {
     expect(find.text('Vendor Payout History'), findsOneWidget);
     expect(find.text('Recent Audit Log'), findsOneWidget);
   });
-}
 
+  testWidgets('adding a shop requires its location on the map', (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const ShedApp()),
+    );
+    container.read(sessionProvider.notifier).signInDemo(Role.admin);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shops'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add shop'));
+    await tester.pumpAndSettle();
+
+    Future<void> fill(String label, String value) =>
+        tester.enterText(find.widgetWithText(TextFormField, label), value);
+    await fill('Shop name', 'New Dhaba');
+    await fill('Owner Google email', 'owner@test.invalid');
+    await fill('Contact phone', '9876543210');
+    await fill('Address', 'Station Road');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('mark where the shop is'), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(FlutterMap));
+    await tester.tap(find.byType(FlutterMap));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add vendor / restaurant'), findsNothing);
+  });
+}

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/config.dart';
 import '../../app/theme.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../core/widgets/status_badge.dart';
 import '../auth/session.dart';
 
@@ -13,24 +14,33 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(sessionProvider);
+    final name = user?.name?.trim() ?? '';
+    final initial = name.isEmpty ? 'S' : name.characters.first.toUpperCase();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          Card(
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: ShedTheme.foodGradient,
+              borderRadius: BorderRadius.circular(20),
+            ),
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(20),
               child: Row(
                 children: [
                   CircleAvatar(
-                    radius: 28,
-                    backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                    child: Icon(
-                      Icons.person,
-                      size: 30,
-                      color: Theme.of(context).colorScheme.primary,
+                    radius: 32,
+                    backgroundColor: Colors.white,
+                    child: Text(
+                      initial,
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w800,
+                        color: ShedTheme.orange,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -40,12 +50,12 @@ class ProfileScreen extends ConsumerWidget {
                       children: [
                         Text(
                           user?.name ?? 'Customer',
-                          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white),
                         ),
                         if (user?.email != null)
                           Text(
                             user!.email!,
-                            style: const TextStyle(fontSize: 13, color: ShedTheme.mutedText),
+                            style: const TextStyle(fontSize: 13, color: Colors.white),
                           ),
                         const SizedBox(height: 6),
                         StatusBadge(
@@ -54,7 +64,8 @@ class ProfileScreen extends ConsumerWidget {
                               : 'Phone not verified',
                           color: user?.isPhoneVerified == true
                               ? ShedTheme.vegGreen
-                              : const Color(0xFFD9480F),
+                              : ShedTheme.orange,
+                          backgroundColor: Colors.white,
                           icon: user?.isPhoneVerified == true
                               ? Icons.verified
                               : Icons.warning_amber_rounded,
@@ -71,7 +82,7 @@ class ProfileScreen extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.phone_android_outlined),
+                  leading: const TintedIcon(Icons.phone_android_outlined),
                   title: const Text('Verify phone number'),
                   subtitle: Text(
                     user?.isPhoneVerified == true
@@ -83,7 +94,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(),
                 ListTile(
-                  leading: const Icon(Icons.location_on_outlined),
+                  leading: const TintedIcon(Icons.location_on_outlined, color: ShedTheme.green),
                   title: const Text('Saved addresses'),
                   subtitle: const Text('Manage delivery pins in Sherghati'),
                   trailing: const Icon(Icons.chevron_right),
@@ -91,7 +102,7 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 const Divider(),
                 ListTile(
-                  leading: const Icon(Icons.receipt_long_outlined),
+                  leading: const TintedIcon(Icons.receipt_long_outlined, color: ShedTheme.blue),
                   title: const Text('My orders'),
                   subtitle: const Text('Track active orders and past receipts'),
                   trailing: const Icon(Icons.chevron_right),
@@ -108,7 +119,7 @@ class ProfileScreen extends ConsumerWidget {
                 leading: Icon(Icons.developer_mode),
                 title: Text('Demo mode active'),
                 subtitle: Text(
-                  'Using local sample data. Backend API endpoints will plug in via ShedRepository.',
+                  'Using local sample data. Orders and shops here are not real.',
                 ),
               ),
             ),
@@ -121,30 +132,7 @@ class ProfileScreen extends ConsumerWidget {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 2,
-        onDestinationSelected: (idx) {
-          if (idx == 0) context.go('/');
-          if (idx == 1) context.go('/orders');
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Orders',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
-      ),
+      bottomNavigationBar: const CustomerNavBar(selectedIndex: 2),
     );
   }
 }

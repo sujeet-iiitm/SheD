@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Build-time configuration flags.
 ///
 /// Production builds should pass `--dart-define=DEMO_MODE=false`
@@ -21,3 +23,26 @@ abstract final class AppConfig {
   static const String mapUserAgent = 'com.shed.shed_app';
 }
 
+/// Firebase identifiers, passed with `--dart-define-from-file=firebase.json`.
+///
+/// These ship inside every app build and are not secrets. Service account keys
+/// are secret and must never be added here.
+abstract final class FirebaseConfig {
+  static const String projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
+  static const String messagingSenderId = String.fromEnvironment('FIREBASE_MESSAGING_SENDER_ID');
+  static const String apiKey = kIsWeb
+      ? String.fromEnvironment('FIREBASE_WEB_API_KEY')
+      : String.fromEnvironment('FIREBASE_ANDROID_API_KEY');
+  static const String appId = kIsWeb
+      ? String.fromEnvironment('FIREBASE_WEB_APP_ID')
+      : String.fromEnvironment('FIREBASE_ANDROID_APP_ID');
+
+  /// The *Web* OAuth client ID. Android needs it too, to get an ID token.
+  static const String googleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
+  static const bool isConfigured = projectId != '' &&
+      messagingSenderId != '' &&
+      apiKey != '' &&
+      appId != '' &&
+      (kIsWeb || googleWebClientId != '');
+}

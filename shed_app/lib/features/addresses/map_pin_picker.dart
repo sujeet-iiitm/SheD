@@ -20,6 +20,7 @@ class MapPinPicker extends StatefulWidget {
     this.shopLng,
     this.shopName,
     this.height = 240,
+    this.helpText = 'Tap the map to move your delivery pin',
   });
 
   final PlatformSettings settings;
@@ -30,6 +31,7 @@ class MapPinPicker extends StatefulWidget {
   final double? shopLng;
   final String? shopName;
   final double height;
+  final String helpText;
 
   @override
   State<MapPinPicker> createState() => _MapPinPickerState();
@@ -155,7 +157,7 @@ class _MapPinPickerState extends State<MapPinPicker> {
         ),
         const SizedBox(height: 6),
         Text(
-          'Tap the map to move your delivery pin (${widget.pinLat.toStringAsFixed(4)}, ${widget.pinLng.toStringAsFixed(4)}).',
+          '${widget.helpText} (${widget.pinLat.toStringAsFixed(4)}, ${widget.pinLng.toStringAsFixed(4)}).',
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: const Color(0xFF5F6368)),
         ),
       ],

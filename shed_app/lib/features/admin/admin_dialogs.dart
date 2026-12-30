@@ -3,16 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/money.dart';
 import '../../core/validators.dart';
 import '../../data/models.dart';
+import '../addresses/map_pin_picker.dart';
 
 class AddVendorDialog extends StatefulWidget {
-  const AddVendorDialog({super.key, required this.onSubmit});
+  const AddVendorDialog({super.key, required this.settings, required this.onSubmit});
 
+  final PlatformSettings settings;
   final Future<void> Function({
     required VendorType type,
     required String name,
     required String ownerEmail,
     required String contactPhone,
     required String address,
+    required double lat,
+    required double lng,
     required int prepTimeMins,
     required int commissionBps,
     String? fssaiNo,
@@ -33,6 +37,9 @@ class _AddVendorDialogState extends State<AddVendorDialog> {
   final _commission = TextEditingController(text: '12');
   final _fssai = TextEditingController();
   VendorType _type = VendorType.food;
+  late double _lat = widget.settings.centerLat;
+  late double _lng = widget.settings.centerLng;
+  bool _pinSet = false;
   bool _saving = false;
   String? _error;
 
@@ -50,6 +57,10 @@ class _AddVendorDialogState extends State<AddVendorDialog> {
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
+    if (!_pinSet) {
+      setState(() => _error = 'Tap the map to mark where the shop is. Delivery fees depend on it.');
+      return;
+    }
     final prep = int.tryParse(_prep.text.trim()) ?? 20;
     final commPct = double.tryParse(_commission.text.trim()) ?? -1;
     final commBps = (commPct * 100).round();
@@ -68,6 +79,8 @@ class _AddVendorDialogState extends State<AddVendorDialog> {
         ownerEmail: _email.text.trim().toLowerCase(),
         contactPhone: _phone.text.trim(),
         address: _address.text.trim(),
+        lat: _lat,
+        lng: _lng,
         prepTimeMins: prep,
         commissionBps: commBps,
         fssaiNo: _fssai.text.trim(),
@@ -87,84 +100,101 @@ class _AddVendorDialogState extends State<AddVendorDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Add vendor / restaurant'),
-      content: SingleChildScrollView(
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SegmentedButton<VendorType>(
-                segments: const [
-                  ButtonSegment(value: VendorType.food, label: Text('Food')),
-                  ButtonSegment(value: VendorType.grocery, label: Text('Grocery')),
-                ],
-                selected: {_type},
-                onSelectionChanged: (s) => setState(() => _type = s.first),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Shop name'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(labelText: 'Owner Google email'),
-                validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(labelText: 'Contact phone', prefixText: '+91 '),
-                validator: Validators.validatePhone,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _address,
-                decoration: const InputDecoration(labelText: 'Address'),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _prep,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Prep (min)'),
-                      validator: (v) {
-                        final n = int.tryParse((v ?? '').trim());
-                        return (n == null || n <= 0 || n > 180) ? '1-180' : null;
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _commission,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'Commission %'),
-                      validator: (v) {
-                        final n = double.tryParse((v ?? '').trim());
-                        return (n == null || n < 0 || n > 100) ? '0-100' : null;
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                controller: _fssai,
-                decoration: const InputDecoration(labelText: 'FSSAI no (optional)'),
-              ),
-              if (_error != null) ...[
+      content: SizedBox(
+        width: 400, // the map cannot size itself inside a dialog
+        child: SingleChildScrollView(
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SegmentedButton<VendorType>(
+                  segments: const [
+                    ButtonSegment(value: VendorType.food, label: Text('Food')),
+                    ButtonSegment(value: VendorType.grocery, label: Text('Grocery')),
+                  ],
+                  selected: {_type},
+                  onSelectionChanged: (s) => setState(() => _type = s.first),
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: 'Shop name'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                ),
                 const SizedBox(height: 8),
-                Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                TextFormField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'Owner Google email'),
+                  validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(labelText: 'Contact phone', prefixText: '+91 '),
+                  validator: Validators.validatePhone,
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _address,
+                  decoration: const InputDecoration(labelText: 'Address'),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                ),
+                const SizedBox(height: 8),
+                MapPinPicker(
+                  settings: widget.settings,
+                  pinLat: _lat,
+                  pinLng: _lng,
+                  height: 180,
+                  helpText: 'Tap the map to mark the shop',
+                  onChanged: (lat, lng) => setState(() {
+                    _lat = lat;
+                    _lng = lng;
+                    _pinSet = true;
+                    _error = null;
+                  }),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _prep,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Prep (min)'),
+                        validator: (v) {
+                          final n = int.tryParse((v ?? '').trim());
+                          return (n == null || n <= 0 || n > 180) ? '1-180' : null;
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _commission,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'Commission %'),
+                        validator: (v) {
+                          final n = double.tryParse((v ?? '').trim());
+                          return (n == null || n < 0 || n > 100) ? '0-100' : null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextFormField(
+                  controller: _fssai,
+                  decoration: const InputDecoration(labelText: 'FSSAI no (optional)'),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
               ],
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -268,6 +298,7 @@ class AddRiderDialog extends StatefulWidget {
 
   final Future<void> Function({
     required String name,
+    required String email,
     required String contactPhone,
     required String vehicleNumber,
     required String dlNumber,
@@ -281,6 +312,7 @@ class AddRiderDialog extends StatefulWidget {
 class _AddRiderDialogState extends State<AddRiderDialog> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
+  final _email = TextEditingController();
   final _phone = TextEditingController();
   final _vehicle = TextEditingController();
   final _dl = TextEditingController();
@@ -291,6 +323,7 @@ class _AddRiderDialogState extends State<AddRiderDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _email.dispose();
     _phone.dispose();
     _vehicle.dispose();
     _dl.dispose();
@@ -307,6 +340,7 @@ class _AddRiderDialogState extends State<AddRiderDialog> {
     try {
       await widget.onSubmit(
         name: _name.text.trim(),
+        email: _email.text.trim().toLowerCase(),
         contactPhone: _phone.text.trim(),
         vehicleNumber: _vehicle.text.trim(),
         dlNumber: _dl.text.trim(),
@@ -337,6 +371,16 @@ class _AddRiderDialogState extends State<AddRiderDialog> {
                 controller: _name,
                 decoration: const InputDecoration(labelText: 'Full name'),
                 validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Google email',
+                  helperText: 'The rider signs in with this account',
+                ),
+                validator: (v) => (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
               ),
               const SizedBox(height: 8),
               TextFormField(

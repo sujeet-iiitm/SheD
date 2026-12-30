@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models.dart';
 import '../../data/repository.dart';
+import '../auth/session.dart';
 
 final settingsProvider = FutureProvider<PlatformSettings>((ref) {
   return ref.watch(repositoryProvider).settings();
@@ -9,7 +10,10 @@ final settingsProvider = FutureProvider<PlatformSettings>((ref) {
 
 class AddressesController extends AsyncNotifier<List<Address>> {
   @override
-  Future<List<Address>> build() => ref.watch(repositoryProvider).addresses();
+  Future<List<Address>> build() {
+    ref.watch(currentUserIdProvider);
+    return ref.watch(repositoryProvider).addresses();
+  }
 
   Future<Address> add({
     required String label,
@@ -46,7 +50,10 @@ final addressesProvider = AsyncNotifierProvider<AddressesController, List<Addres
 
 class SelectedAddress extends Notifier<Address?> {
   @override
-  Address? build() => null;
+  Address? build() {
+    ref.watch(currentUserIdProvider);
+    return null;
+  }
 
   void select(Address? address) => state = address;
 }

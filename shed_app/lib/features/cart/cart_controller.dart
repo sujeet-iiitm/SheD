@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models.dart';
+import '../auth/session.dart';
 
 class CartLine {
   const CartLine(this.product, this.variant, this.qty);
@@ -30,7 +31,10 @@ class CartController extends Notifier<Cart> {
   static const maxQty = 20;
 
   @override
-  Cart build() => const Cart();
+  Cart build() {
+    ref.watch(currentUserIdProvider);
+    return const Cart();
+  }
 
   /// Returns false, changing nothing, if the item is out of stock or from a different shop.
   bool add(Product product, Variant variant, {String? vendorName}) {

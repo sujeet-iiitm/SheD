@@ -9,38 +9,71 @@ Keep all secrets strictly in `shed-backend/.env` (never commit `.env`, never put
 Build/run with compile-time flags:
 
 ```bash
+# Against the backend on this computer
 flutter run -d web-server --web-port 5000 \
-  --dart-define=DEMO_MODE=false \
-  --dart-define=API_BASE_URL=https://api.your-domain.in
+  --dart-define-from-file=firebase.json \
+  --dart-define=DEMO_MODE=false
+
+# Production: also add
+#   --dart-define=API_BASE_URL=https://api.your-domain.in
 ```
 
 Default (`DEMO_MODE=true`) uses `DemoRepository`. Setting `DEMO_MODE=false` activates `ApiRepository` (powered by `Dio` in `lib/data/api_client.dart`).
 
-> **Note:** `ApiRepository` currently maps to `/v1/...` paths matching `shed-backend/prisma/schema.prisma`. Once your `docs/SheD_Phase1_Spec.md` routes are implemented in `shed-backend/`, verify every path matches exactly. Also wire `apiClientProvider`'s `tokenProvider` to `FirebaseAuth.instance.currentUser?.getIdToken()`.
+> The backend implements every route `ApiRepository` uses. On the first run with an empty database, sign in as the admin (`ADMIN_EMAIL`), add a shop and a rider, and verify the rider. They then sign in with the Google emails you entered.
 
 ---
 
-## 2. Firebase Auth (Google Sign-In)
+## 2. Google Sign-In (Firebase Auth)
 
-1. In **[Firebase Console](https://console.firebase.google.com/)** → **Authentication → Sign-in method**, enable **Google**.
-2. **Android (`shed_app/android/`)**:
-   - Generate debug and release SHA-1 & SHA-256 fingerprints:
+How it works: Google sign-in → Firebase ID token → `POST /v1/auth/session` → the backend verifies the token and returns the user and role from Postgres. New emails become customers. Vendors, riders and the admin are matched by the email already saved for them.
+
+### Firebase Console (once)
+
+1. Create a project at **[console.firebase.google.com](https://console.firebase.google.com/)**.
+2. **Authentication → Sign-in method** → enable **Google**. Expand it and copy the **Web client ID** (under *Web SDK configuration*).
+3. **Project settings → General → Your apps**:
+   - Add a **Web** app. Copy `apiKey`, `appId`, `projectId` and `messagingSenderId`.
+   - Add an **Android** app with package name `com.shed.shed_app`, then **Add fingerprint** with the SHA-1 of every key that signs the app. For the debug key:
      ```bash
-     keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey
+     keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android
      ```
-   - Add both fingerprints under **Project Settings → General → Your Android App → Add fingerprint**.
-   - Download `google-services.json` and place it at `shed_app/android/app/google-services.json`.
-3. **Web**: Firebase automatically provisions a **Web application OAuth Client ID** when Google Sign-In is enabled (found in Google Cloud Console → APIs & Services → Credentials).
-4. **Backend (`shed-backend/.env`)**:
-   - Generate a service account JSON in **Firebase Console → Project Settings → Service Accounts**.
-   - Store the file outside git and set:
-     ```env
-     FIREBASE_SERVICE_ACCOUNT_PATH=/path/to/firebase-service-account.json
-     ```
+   - Download `google-services.json` only to read two values from it: `current_key` (Android API key) and `mobilesdk_app_id` (Android app ID). The file itself is not needed in the project.
+4. **Authentication → Settings → Authorized domains** → make sure `localhost` is listed, and later your real domain.
+
+### App
+
+```bash
+cd shed_app
+cp firebase.example.json firebase.json   # then fill in the values
+flutter run --dart-define-from-file=firebase.json
+flutter run -d web-server --web-port 5000 --dart-define-from-file=firebase.json
+```
+
+These values are public identifiers, not secrets. Without the file, the Google button signs in the demo customer.
+
+On a real Android phone, `localhost` is the phone itself. With USB debugging, run `adb reverse tcp:4000 tcp:4000`.
+
+### Backend
+
+Set the project ID in `shed-backend/.env`, then run `npm run dev`:
+
+```env
+FIREBASE_PROJECT_ID=your-project-id
+```
+
+Sign-in needs no service account key. (`FIREBASE_SERVICE_ACCOUNT_PATH` is for push notifications later.)
+In production, also set `CORS_ORIGINS=https://your-web-domain`.
+
+### While `DEMO_MODE=true`
+
+Google sign-in and roles are real, but shops and orders are still sample data. Vendor and rider accounts signed in with Google have no matching sample shop, so use the demo buttons to view those dashboards.
 
 ---
 
 ## 3. PhonePe Standard Checkout v2 (UPI Only + COD)
+
+> Not built yet. The backend refuses UPI orders and the app shows only Cash on Delivery (`upiEnabled: false` in `/v1/settings`).
 
 PhonePe v2 uses **OAuth 2.0 client credentials** (replacing legacy Salt Key/Index):
 
@@ -64,6 +97,8 @@ PhonePe v2 uses **OAuth 2.0 client credentials** (replacing legacy Salt Key/Inde
 ---
 
 ## 4. Cloudinary (Signed Menu & Shop Image Uploads)
+
+> Not built yet.
 
 1. In **[Cloudinary Console](https://console.cloudinary.com/)** → **Settings → API Keys**, copy:
    - `CLOUDINARY_CLOUD_NAME`

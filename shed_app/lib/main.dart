@@ -3,8 +3,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app/router.dart';
 import 'app/theme.dart';
+import 'features/auth/session.dart';
 
-void main() => runApp(const ProviderScope(child: ShedApp()));
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  final container = ProviderContainer();
+  // Not awaited: the login screen shows progress while this runs.
+  container.read(sessionProvider.notifier).restore();
+  runApp(UncontrolledProviderScope(container: container, child: const ShedApp()));
+}
 
 class ShedApp extends ConsumerWidget {
   const ShedApp({super.key});

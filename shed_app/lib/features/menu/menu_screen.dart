@@ -35,10 +35,11 @@ class MenuScreen extends ConsumerWidget {
     final shop = shopAsync.value;
     final productsAsync = ref.watch(productsProvider(vendorId));
     final cart = ref.watch(cartProvider);
-    final scheme = Theme.of(context).colorScheme;
+    final accent = shop == null ? ShedTheme.orange : ShedTheme.accentFor(shop.type);
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: accent,
         title: Text(shop?.name ?? 'Menu'),
         actions: const [CartButton(), SizedBox(width: 4)],
       ),
@@ -86,11 +87,24 @@ class MenuScreen extends ConsumerWidget {
               for (final entry in grouped.entries) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-                  child: Text(
-                    entry.key,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 5,
+                        height: 20,
+                        decoration: BoxDecoration(
+                          color: accent,
+                          borderRadius: BorderRadius.circular(3),
                         ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          entry.key,
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 Card(
@@ -102,6 +116,7 @@ class MenuScreen extends ConsumerWidget {
                           product: product,
                           shopOpen: shop?.isOpen ?? false,
                           vendorName: shop?.name,
+                          accent: accent,
                         ),
                       ],
                     ],
@@ -121,7 +136,7 @@ class MenuScreen extends ConsumerWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: scheme.primary),
+                    style: FilledButton.styleFrom(backgroundColor: accent),
                     onPressed: () => context.push('/cart'),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -151,9 +166,13 @@ class _ShopHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: ShedTheme.gradientFor(shop.type),
+        borderRadius: BorderRadius.circular(18),
+      ),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -162,18 +181,22 @@ class _ShopHeader extends StatelessWidget {
                 Expanded(
                   child: Text(
                     shop.name,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
                   ),
                 ),
                 StatusBadge(
                   label: shop.isOpen ? 'Open' : 'Closed',
                   color: shop.isOpen ? ShedTheme.vegGreen : ShedTheme.mutedText,
+                  backgroundColor: Colors.white,
                 ),
               ],
             ),
             if (shop.tagline.isNotEmpty) ...[
               const SizedBox(height: 4),
-              Text(shop.tagline, style: const TextStyle(color: ShedTheme.mutedText)),
+              Text(shop.tagline, style: const TextStyle(color: Colors.white)),
             ],
             const SizedBox(height: 8),
             Wrap(
@@ -182,16 +205,16 @@ class _ShopHeader extends StatelessWidget {
               children: [
                 Text(
                   'Prep: ~${shop.prepTimeMins} min',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white),
                 ),
                 Text(
                   'Distance: ${shop.distanceKm.toStringAsFixed(1)} km',
-                  style: const TextStyle(fontSize: 12.5, color: ShedTheme.mutedText),
+                  style: const TextStyle(fontSize: 12.5, color: Colors.white),
                 ),
                 if (shop.fssaiNo != null)
                   Text(
                     'FSSAI: ${shop.fssaiNo}',
-                    style: const TextStyle(fontSize: 12, color: ShedTheme.mutedText),
+                    style: const TextStyle(fontSize: 12, color: Colors.white),
                   ),
               ],
             ),
@@ -207,11 +230,13 @@ class _ProductTile extends ConsumerWidget {
     required this.product,
     required this.shopOpen,
     required this.vendorName,
+    required this.accent,
   });
 
   final Product product;
   final bool shopOpen;
   final String? vendorName;
+  final Color accent;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -271,7 +296,7 @@ class _ProductTile extends ConsumerWidget {
                   else if (cart.qtyOf(variant.id) > 0 && cart.vendorId == product.vendorId)
                     Container(
                       decoration: BoxDecoration(
-                        border: Border.all(color: Theme.of(context).colorScheme.primary),
+                        color: accent,
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Row(
@@ -280,16 +305,23 @@ class _ProductTile extends ConsumerWidget {
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             iconSize: 18,
+                            color: Colors.white,
+                            disabledColor: Colors.white38,
                             icon: const Icon(Icons.remove),
                             onPressed: () => controller.removeOne(variant.id),
                           ),
                           Text(
                             '${cart.qtyOf(variant.id)}',
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
                           ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             iconSize: 18,
+                            color: Colors.white,
+                            disabledColor: Colors.white38,
                             icon: const Icon(Icons.add),
                             onPressed: cart.qtyOf(variant.id) >= CartController.maxQty
                                 ? null
@@ -300,6 +332,11 @@ class _ProductTile extends ConsumerWidget {
                     )
                   else
                     OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: accent,
+                        backgroundColor: accent.withValues(alpha: 0.08),
+                        side: BorderSide(color: accent.withValues(alpha: 0.5)),
+                      ),
                       onPressed: shopOpen
                           ? () => _add(context, ref, product, variant)
                           : null,

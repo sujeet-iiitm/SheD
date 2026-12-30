@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/config.dart';
 import 'api_client.dart';
 import 'api_repository.dart';
+import 'auth_service.dart';
 import 'demo_repository.dart';
 import 'models.dart';
 
@@ -176,6 +177,8 @@ abstract class ShedRepository {
     required String ownerEmail,
     required String contactPhone,
     required String address,
+    double? lat,
+    double? lng,
     required int prepTimeMins,
     required int commissionBps,
     String? fssaiNo,
@@ -193,6 +196,7 @@ abstract class ShedRepository {
     required Role callerRole,
     required String actorId,
     required String name,
+    required String email,
     required String contactPhone,
     required String vehicleNumber,
     required String dlNumber,
@@ -228,7 +232,9 @@ abstract class ShedRepository {
   Future<List<AdminAuditEntry>> adminAuditLogs({required Role callerRole});
 }
 
-final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
+final apiClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(tokenProvider: ref.watch(authServiceProvider).idToken),
+);
 
 final repositoryProvider = Provider<ShedRepository>((ref) {
   if (AppConfig.demoMode) return DemoRepository();

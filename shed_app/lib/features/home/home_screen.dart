@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/geo.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../data/models.dart';
 import '../addresses/address_providers.dart';
@@ -42,108 +43,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final address = ref.watch(activeAddressProvider);
     final controller = tab == VendorType.food ? _foodController : _groceryController;
     final query = ref.watch(activeSearchQueryProvider);
-    final scheme = Theme.of(context).colorScheme;
+    final accent = ShedTheme.accentFor(tab);
+
+    void search(String value) {
+      if (tab == VendorType.food) {
+        ref.read(foodSearchProvider.notifier).set(value);
+      } else {
+        ref.read(grocerySearchProvider.notifier).set(value);
+      }
+    }
 
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 16,
-        title: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => context.push('/addresses'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.location_on, size: 16, color: scheme.primary),
-                    const SizedBox(width: 4),
-                    Text(
-                      address?.label ?? 'Sherghati',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                    ),
-                    const Icon(Icons.keyboard_arrow_down, size: 18),
-                  ],
-                ),
-                Text(
-                  address?.landmark ?? 'Tap to pin your delivery spot',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w400,
-                    color: ShedTheme.mutedText,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: const [
-          CartButton(),
-          SizedBox(width: 4),
-        ],
-      ),
       body: Column(
         children: [
           Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            decoration: BoxDecoration(
+              gradient: ShedTheme.gradientFor(tab),
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
+            ),
             child: Column(
               children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<VendorType>(
-                    showSelectedIcon: false,
-                    segments: const [
-                      ButtonSegment(
-                        value: VendorType.food,
-                        icon: Icon(Icons.restaurant_outlined, size: 18),
-                        label: Text('Food & Items'),
+                AppBar(
+                  backgroundColor: Colors.transparent,
+                  titleSpacing: 16,
+                  title: _AddressButton(address: address),
+                  actions: const [CartButton(), SizedBox(width: 8)],
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<VendorType>(
+                          showSelectedIcon: false,
+                          style: SegmentedButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            backgroundColor: Colors.white.withValues(alpha: 0.14),
+                            foregroundColor: Colors.white,
+                            selectedBackgroundColor: Colors.white,
+                            selectedForegroundColor: accent,
+                            side: BorderSide(color: Colors.white.withValues(alpha: 0.4)),
+                            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          ),
+                          segments: const [
+                            ButtonSegment(
+                              value: VendorType.food,
+                              icon: Icon(Icons.restaurant, size: 18),
+                              label: Text('Food & Items'),
+                            ),
+                            ButtonSegment(
+                              value: VendorType.grocery,
+                              icon: Icon(Icons.local_grocery_store, size: 18),
+                              label: Text('Groceries'),
+                            ),
+                          ],
+                          selected: {tab},
+                          onSelectionChanged: (s) => ref.read(tabProvider.notifier).select(s.first),
+                        ),
                       ),
-                      ButtonSegment(
-                        value: VendorType.grocery,
-                        icon: Icon(Icons.local_grocery_store_outlined, size: 18),
-                        label: Text('Groceries'),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: controller,
+                        textInputAction: TextInputAction.search,
+                        decoration: InputDecoration(
+                          prefixIcon: Icon(Icons.search, color: accent),
+                          hintText: tab == VendorType.food
+                              ? 'Search restaurants, dishes...'
+                              : 'Search kirana, rice, oil...',
+                          suffixIcon: query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () {
+                                    controller.clear();
+                                    search('');
+                                  },
+                                ),
+                        ),
+                        onChanged: search,
                       ),
                     ],
-                    selected: {tab},
-                    onSelectionChanged: (s) => ref.read(tabProvider.notifier).select(s.first),
                   ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: controller,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText: tab == VendorType.food
-                        ? 'Search restaurants, dishes...'
-                        : 'Search kirana, rice, oil...',
-                    suffixIcon: query.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: 'Clear search',
-                            icon: const Icon(Icons.close, size: 18),
-                            onPressed: () {
-                              controller.clear();
-                              if (tab == VendorType.food) {
-                                ref.read(foodSearchProvider.notifier).set('');
-                              } else {
-                                ref.read(grocerySearchProvider.notifier).set('');
-                              }
-                            },
-                          ),
-                  ),
-                  onChanged: (value) {
-                    if (tab == VendorType.food) {
-                      ref.read(foodSearchProvider.notifier).set(value);
-                    } else {
-                      ref.read(grocerySearchProvider.notifier).set(value);
-                    }
-                  },
                 ),
               ],
             ),
@@ -175,11 +157,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ],
                     );
                   }
-                  return ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    itemCount: list.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) => _VendorCard(vendor: list[index]),
+                  return ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                    children: [
+                      if (query.isEmpty) ...[
+                        _QuickPicks(
+                          type: tab,
+                          onPick: (term) {
+                            controller.text = term;
+                            search(term);
+                          },
+                        ),
+                        const SizedBox(height: 18),
+                      ],
+                      Text(
+                        query.isNotEmpty
+                            ? 'Results for "$query"'
+                            : (tab == VendorType.food ? 'Food shops near you' : 'Kirana near you'),
+                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 10),
+                      for (final vendor in list) ...[
+                        _VendorCard(vendor: vendor),
+                        const SizedBox(height: 12),
+                      ],
+                    ],
                   );
                 },
               ),
@@ -187,30 +189,106 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: 0,
-        onDestinationSelected: (idx) {
-          if (idx == 1) context.go('/orders');
-          if (idx == 2) context.go('/profile');
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long),
-            label: 'Orders',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
+      bottomNavigationBar: const CustomerNavBar(selectedIndex: 0),
+    );
+  }
+}
+
+class _AddressButton extends StatelessWidget {
+  const _AddressButton({required this.address});
+
+  final Address? address;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => context.push('/addresses'),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.location_on, size: 18, color: ShedTheme.yellow),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    address?.label ?? 'Sherghati',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const Icon(Icons.keyboard_arrow_down, size: 20),
+              ],
+            ),
+            Text(
+              address?.landmark ?? 'Tap to pin your delivery spot',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w400),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Colourful shortcuts that fill the search box.
+class _QuickPicks extends StatelessWidget {
+  const _QuickPicks({required this.type, required this.onPick});
+
+  final VendorType type;
+  final ValueChanged<String> onPick;
+
+  static const _food = [
+    ('Thali', Icons.rice_bowl, Color(0xFFC2410C)),
+    ('Roll', Icons.kebab_dining, Color(0xFF9C36B5)),
+    ('Samosa', Icons.bakery_dining, Color(0xFFB35900)),
+    ('Sweets', Icons.cake, Color(0xFFC2255C)),
+  ];
+  static const _grocery = [
+    ('Rice', Icons.rice_bowl, Color(0xFF1B7F3B)),
+    ('Atta', Icons.grain, Color(0xFFB35900)),
+    ('Oil', Icons.water_drop, Color(0xFF8A6D00)),
+    ('Sugar', Icons.coffee, Color(0xFF1864AB)),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final picks = type == VendorType.food ? _food : _grocery;
+    return Row(
+      children: [
+        for (final (i, (label, icon, color)) in picks.indexed) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            child: Material(
+              color: Color.alphaBlend(color.withValues(alpha: 0.13), Colors.white),
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => onPick(label),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Column(
+                    children: [
+                      Icon(icon, size: 28, color: color),
+                      const SizedBox(height: 6),
+                      Text(
+                        label,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: color),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -222,7 +300,7 @@ class _VendorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final accent = ShedTheme.accentFor(vendor.type);
     final (etaMin, etaMax) = computeEtaRange(vendor.prepTimeMins, vendor.distanceKm);
     final isFood = vendor.type == VendorType.food;
 
@@ -238,18 +316,16 @@ class _VendorCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 68,
+                  height: 68,
                   decoration: BoxDecoration(
-                    color: isFood
-                        ? scheme.primaryContainer.withValues(alpha: 0.7)
-                        : const Color(0xFFE7F5FF),
-                    borderRadius: BorderRadius.circular(14),
+                    gradient: ShedTheme.gradientFor(vendor.type),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: Icon(
                     isFood ? Icons.restaurant_rounded : Icons.storefront_rounded,
-                    size: 28,
-                    color: isFood ? scheme.primary : const Color(0xFF1971C2),
+                    size: 32,
+                    color: Colors.white,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -287,11 +363,15 @@ class _VendorCard extends StatelessWidget {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          const Icon(Icons.schedule, size: 14, color: ShedTheme.mutedText),
+                          Icon(Icons.schedule, size: 15, color: accent),
                           const SizedBox(width: 4),
                           Text(
                             '$etaMin-$etaMax min',
-                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           const Icon(Icons.place_outlined, size: 14, color: ShedTheme.mutedText),

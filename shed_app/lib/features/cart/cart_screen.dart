@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/theme.dart';
 import '../../core/money.dart';
+import '../../core/widgets/brand_widgets.dart';
 import '../../core/widgets/status_badge.dart';
 import 'cart_controller.dart';
 
@@ -21,6 +22,7 @@ class CartScreen extends ConsumerWidget {
         actions: [
           if (cart.lines.isNotEmpty)
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
               onPressed: () async {
                 final clear = await showDialog<bool>(
                   context: context,
@@ -61,11 +63,11 @@ class CartScreen extends ConsumerWidget {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
                       children: [
-                        const Icon(Icons.storefront_outlined, size: 18, color: ShedTheme.mutedText),
-                        const SizedBox(width: 6),
+                        const TintedIcon(Icons.storefront, size: 34),
+                        const SizedBox(width: 10),
                         Text(
                           cart.vendorName!,
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                         ),
                       ],
                     ),
@@ -104,6 +106,7 @@ class CartScreen extends ConsumerWidget {
                                   IconButton(
                                     iconSize: 20,
                                     visualDensity: VisualDensity.compact,
+                                    color: ShedTheme.orange,
                                     icon: const Icon(Icons.remove_circle_outline),
                                     onPressed: () => controller.removeOne(line.variant.id),
                                   ),
@@ -118,7 +121,8 @@ class CartScreen extends ConsumerWidget {
                                   IconButton(
                                     iconSize: 20,
                                     visualDensity: VisualDensity.compact,
-                                    icon: const Icon(Icons.add_circle_outline),
+                                    color: ShedTheme.orange,
+                                    icon: const Icon(Icons.add_circle),
                                     onPressed: line.qty >= CartController.maxQty
                                         ? null
                                         : () => controller.add(line.product, line.variant),

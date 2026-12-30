@@ -1,6 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/api_mappers.dart';
+import '../../data/auth_service.dart';
 import '../../data/models.dart';
+import '../../data/repository.dart';
 
 /// Holds the signed-in user profile and role.
 /// In production this comes strictly from the backend after verifying the Firebase ID token.
@@ -41,7 +45,40 @@ class Session extends Notifier<AppUser?> {
     };
   }
 
-  void setUser(AppUser user) => state = user;
+  /// Opens the Google account picker, then loads the SheD profile and role.
+  Future<void> signInWithGoogle() => _run(() async {
+        if (await ref.read(authServiceProvider).signInWithGoogle()) await _loadProfile();
+      });
+
+  /// Called once at startup so a returning user does not have to sign in again.
+  Future<void> restore() => _run(() async {
+        if (await ref.read(authServiceProvider).init()) await _loadProfile();
+      });
+
+  Future<void> _loadProfile() async {
+    try {
+      final data = await ref.read(apiClientProvider).post('/v1/auth/session');
+      state = ApiMappers.userFromJson(data as Map<String, dynamic>);
+    } on RepositoryException catch (e) {
+      // Keep the Google session when only the network is down, so the next launch can restore it.
+      if (e.code != 'NETWORK' && e.code != 'TIMEOUT') await ref.read(authServiceProvider).signOut();
+      rethrow;
+    }
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    final status = ref.read(authStatusProvider.notifier);
+    status.set(const AuthStatus(busy: true));
+    try {
+      await action();
+      status.set(const AuthStatus());
+    } on RepositoryException catch (e) {
+      status.set(AuthStatus(error: e.message));
+    } catch (e) {
+      debugPrint('Sign-in error: $e');
+      status.set(const AuthStatus(error: 'Could not sign you in. Please try again.'));
+    }
+  }
 
   void markPhoneVerified(String verifiedPhone) {
     final current = state;
@@ -49,7 +86,34 @@ class Session extends Notifier<AppUser?> {
     state = current.copyWith(phone: verifiedPhone);
   }
 
-  void signOut() => state = null;
+  Future<void> signOut() async {
+    state = null;
+    try {
+      await ref.read(authServiceProvider).signOut();
+    } catch (e) {
+      debugPrint('Sign-out error: $e');
+    }
+  }
 }
+
+class AuthStatus {
+  const AuthStatus({this.busy = false, this.error});
+
+  final bool busy;
+  final String? error;
+}
+
+class AuthStatusController extends Notifier<AuthStatus> {
+  @override
+  AuthStatus build() => const AuthStatus();
+
+  void set(AuthStatus status) => state = status;
+}
+
+final authStatusProvider =
+    NotifierProvider<AuthStatusController, AuthStatus>(AuthStatusController.new);
+
+/// Watch this in any provider that holds one user's data, so it resets on sign-in and sign-out.
+final currentUserIdProvider = Provider<String?>((ref) => ref.watch(sessionProvider)?.id);
 
 final sessionProvider = NotifierProvider<Session, AppUser?>(Session.new);

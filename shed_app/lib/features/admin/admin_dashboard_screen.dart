@@ -496,7 +496,7 @@ class _OrdersTabState extends ConsumerState<_OrdersTab> {
                 itemBuilder: (_, idx) {
                   final o = list[idx];
                   final bps = vendorMap[o.vendorId]?.commissionBps ?? 1200;
-                  final comm = (o.itemTotalPaise * bps / 10000).round();
+                  final comm = o.commissionPaise ?? (o.itemTotalPaise * bps / 10000).round();
                   return Card(
                     child: Padding(
                       padding: const EdgeInsets.all(12),
@@ -585,15 +585,20 @@ class _ShopsTab extends ConsumerWidget {
         onPressed: user == null
             ? null
             : () async {
+                final settings = await ref.read(adminSettingsProvider.future);
+                if (!context.mounted) return;
                 final created = await showDialog<bool>(
                   context: context,
                   builder: (_) => AddVendorDialog(
+                    settings: settings,
                     onSubmit: ({
                       required type,
                       required name,
                       required ownerEmail,
                       required contactPhone,
                       required address,
+                      required lat,
+                      required lng,
                       required prepTimeMins,
                       required commissionBps,
                       fssaiNo,
@@ -607,6 +612,8 @@ class _ShopsTab extends ConsumerWidget {
                             ownerEmail: ownerEmail,
                             contactPhone: contactPhone,
                             address: address,
+                            lat: lat,
+                            lng: lng,
                             prepTimeMins: prepTimeMins,
                             commissionBps: commissionBps,
                             fssaiNo: fssaiNo,
@@ -784,6 +791,7 @@ class _RidersTab extends ConsumerWidget {
                   builder: (_) => AddRiderDialog(
                     onSubmit: ({
                       required name,
+                      required email,
                       required contactPhone,
                       required vehicleNumber,
                       required dlNumber,
@@ -793,6 +801,7 @@ class _RidersTab extends ConsumerWidget {
                             callerRole: user.role,
                             actorId: user.id,
                             name: name,
+                            email: email,
                             contactPhone: contactPhone,
                             vehicleNumber: vehicleNumber,
                             dlNumber: dlNumber,
@@ -1077,6 +1086,7 @@ class _KpiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
+      color: Color.alphaBlend((accent ?? ShedTheme.blue).withValues(alpha: 0.1), Colors.white),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
@@ -1089,7 +1099,7 @@ class _KpiCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 22,
                 fontWeight: FontWeight.w800,
-                color: accent,
+                color: accent ?? ShedTheme.blue,
               ),
             ),
             const SizedBox(height: 3),
